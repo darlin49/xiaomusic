@@ -5,8 +5,11 @@ import base64
 import io
 import json
 import os
+import re
 import shutil
 import tempfile
+import time
+from collections import deque
 from dataclasses import (
     asdict,
 )
@@ -209,6 +212,101 @@ async def modifiysetting(request: Request):
     except Exception as err:
         log.error(f"Error updating configuration: {err}")
         raise HTTPException(status_code=500, detail=str(err)) from err
+
+
+@router.get("/api/voice-logs")
+def voice_logs(limit: int = 300):
+    """返回过滤后的小爱对话 / AI 解析 / 点歌推流日志（供设置页实时查看）。"""
+    try:
+        line_limit = max(10, min(int(limit or 300), 800))
+    except Exception:
+        line_limit = 300
+    file_path = config.log_file
+    if not os.path.exists(file_path):
+        return {"success": True, "lines": [], "count": 0, "updated_at": time.strftime("%H:%M:%S")}
+
+    pattern = re.compile(
+        r"收到消息|小爱对话记录|匹配到指令|未匹配到指令|"
+        r"AI提取|AI 提取|AI测试|AI与小爱比对|采用AI解析结果|采用小爱原生解析|以AI为主|AI无结果|Music command analysis|API call failed|API call timed out|Error calling API|"
+        r"小爱原生解析|"
+        r"网易云语音点歌|网易云优先|复用已解析|周杰伦本地优先|网易云未匹配|网易云未登录|网易云歌手|网易云歌曲|网易云取流|网易云点歌|网易云音频|网易云音乐源|网易云接口|"
+        r"play_internal|根据【|找到歌曲|过滤不匹配的本地候选|本地优先|回退本地搜索|回退默认搜索源|"
+        r"正在下载中|下载完成|download cmd|正在下载歌曲|"
+        r"发送指令给小爱|play_one_url|group_player_play|force_stop_xiaoai|已经开始播放|获取音乐时长|播放下一首|下一首歌曲|播放失败|探路超时|资源无效|自动跳过|"
+        r'\"GET /music/|\"GET /api/proxy/|\"GET /proxy/music'
+    )
+    skip = re.compile(r"Config\(|key_word_dict|music_list_json|custom_play_list_json")
+    tail = deque(maxlen=8000)
+    try:
+        with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                tail.append(line.rstrip("\r\n"))
+    except Exception as e:
+        return {"success": False, "lines": [], "count": 0, "error": str(e)}
+    lines = []
+    for line in tail:
+        if not line.strip() or skip.search(line):
+            continue
+        if pattern.search(line):
+            lines.append(line)
+    lines = lines[-line_limit:]
+    return {
+        "success": True,
+        "lines": lines,
+        "count": len(lines),
+        "updated_at": time.strftime("%H:%M:%S"),
+    }
+
+
+@router.get("/api/ai/test")
+async def ai_test(command: str = "播放周杰伦最热门的歌"):
+    """调用当前配置的 AI 分析一条音乐口令，返回原始内容和解析结果。"""
+    try:
+        config_path = os.path.join(config.conf_path or "conf", "plugins-config.json")
+        ai_info = {}
+        if os.path.exists(config_path):
+            with open(config_path, "r", encoding="utf-8") as f:
+                ai_info = json.load(f).get("aiapi_info", {}) or {}
+        if not ai_info.get("enabled", False):
+            return {
+                "success": False,
+                "error": "AI 未启用，请先在高级设置中启用 AI 提取",
+                "config": {"enabled": False},
+            }
+        api_key = ai_info.get("api_key", "").strip()
+        base_url = (
+            ai_info.get("base_url", "").strip()
+            or "https://dashscope.aliyuncs.com/compatible-mode/v1"
+        )
+        model = ai_info.get("model", "").strip() or "qwen-flash"
+        if not api_key:
+            return {
+                "success": False,
+                "error": "未配置 API Key",
+                "config": {"enabled": True, "base_url": base_url, "model": model},
+            }
+        from xiaomusic.utils.openai_utils import test_music_command
+
+        result = await test_music_command(
+            command=command, base_url=base_url, api_key=api_key, model=model
+        )
+        result["config"] = {
+            "enabled": True,
+            "base_url": base_url,
+            "model": model,
+            "api_key_configured": True,
+        }
+        log.info(
+            "AI测试: command=%s success=%s error=%s elapsed_ms=%s",
+            command,
+            result.get("success"),
+            result.get("error"),
+            result.get("elapsed_ms"),
+        )
+        return result
+    except Exception as e:
+        log.exception("AI测试接口异常: %s", e)
+        return {"success": False, "error": str(e)}
 
 
 @router.get("/downloadlog")

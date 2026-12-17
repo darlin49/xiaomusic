@@ -81,14 +81,23 @@ class ConversationPoller:
 
                     query = new_record.get("query", "").strip()
                     did = new_record.get("did", "").strip()
-                    await do_check_cmd_callback(did, query, False)
+                    await do_check_cmd_callback(
+                        did,
+                        query,
+                        False,
+                        xiaoai_song=new_record.get("xiaoai_song"),
+                    )
 
                     answer = new_record.get("answer")
                     answers = new_record.get("answers", [{}])
                     if answers:
                         answer = answers[0].get("tts", {}).get("text", "").strip()
+                        self.log.info("小爱对话记录 query:%s answer:%s did:%s", query, answer, did)
+                    else:
+                        self.log.info("小爱对话记录 query:%s answer:%s did:%s", query, answer or "", did)
+                    if answer:
                         await reset_timer_callback(len(answer), did)
-                        self.log.debug(f"query:{query} did:{did} answer:{answer}")
+                    self.log.debug(f"query:{query} did:{did} answer:{answer}")
             except asyncio.CancelledError:
                 self.log.info("Conversation loop cancelled, cleaning up...")
                 task.cancel()
@@ -140,16 +149,11 @@ class ConversationPoller:
 
                 start = time.perf_counter()
                 await self.polling_event.wait()
-                if self.config.pull_ask_sec <= 1:
-                    if (d := time.perf_counter() - start) < 1:
-                        await asyncio.sleep(1 - d)
-                else:
-                    sleep_sec = 0
-                    while True:
-                        await asyncio.sleep(1)
-                        sleep_sec = sleep_sec + 1
-                        if sleep_sec >= self.config.pull_ask_sec:
-                            break
+                # 支持小数秒间隔，让新对话尽快被检测并触发截断/搜索
+                interval = max(0.2, float(self.config.pull_ask_sec or 1))
+                elapsed = time.perf_counter() - start
+                if elapsed < interval:
+                    await asyncio.sleep(interval - elapsed)
         except asyncio.CancelledError:
             self.log.info("Polling task cancelled")
             raise
@@ -273,6 +277,31 @@ class ConversationPoller:
             if answers:
                 answer = answers[0].get("tts", {}).get("text", "").strip()
                 last_record["answer"] = answer
+            # 提取小爱原生识别到的歌曲（音频卡片），用于和 AI 结果比对
+            xiaoai_song = None
+            for ans in answers:
+                if not isinstance(ans, dict):
+                    continue
+                audio = ans.get("audio") or {}
+                info_list = audio.get("audioInfoList") or []
+                if info_list and isinstance(info_list[0], dict):
+                    item = info_list[0]
+                    title = (
+                        item.get("title")
+                        or item.get("name")
+                        or item.get("songName")
+                        or ""
+                    ).strip()
+                    artist = (
+                        item.get("artist")
+                        or item.get("artists")
+                        or item.get("singer")
+                        or ""
+                    ).strip()
+                    if title or artist:
+                        xiaoai_song = {"name": title, "artist": artist}
+                        break
+            last_record["xiaoai_song"] = xiaoai_song
             self._check_last_query(last_record)
 
     def _check_last_query(self, last_record):

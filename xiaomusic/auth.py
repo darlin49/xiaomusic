@@ -27,6 +27,38 @@ LOGIN_COOLDOWN_SEC = 30
 INIT_LOCK_TIMEOUT_SEC = 60
 
 
+class _SafeMiTokenStore:
+    """给 miservice 用的 token 存储：成功才写盘，失败不清空原凭据。"""
+
+    def __init__(self, path, on_save):
+        self.token_path = path
+        self.on_save = on_save
+
+    def load_token(self):
+        if os.path.isfile(self.token_path):
+            try:
+                with open(self.token_path, encoding="utf-8") as f:
+                    return json.load(f)
+            except Exception:
+                return None
+        return None
+
+    def save_token(self, token=None):
+        # miservice 在登录失败时会调用 save_token()（token=None）删除文件；
+        # 这里故意保留旧文件，避免一次失败把仍可用的凭据清掉。
+        if not token:
+            return
+        try:
+            tmp_path = self.token_path + ".tmp"
+            with open(tmp_path, "w", encoding="utf-8") as f:
+                json.dump(token, f, indent=2)
+            os.replace(tmp_path, self.token_path)
+            if self.on_save:
+                self.on_save(token)
+        except Exception:
+            pass
+
+
 class AuthManager:
     """认证管理器"""
 
@@ -155,140 +187,166 @@ class AuthManager:
             return True
         return False
 
+    def _load_token_candidates(self):
+        """按可信度返回候选凭据。
+
+        .mi.token 是上次成功登录后写出的，通常最新；auth.json 可能是旧的扫码缓存。
+        不能一上来就用 auth.json 覆盖内存里的有效 token。
+        """
+        candidates = []
+        seen = set()
+        auth_path = os.path.join(self.config.conf_path, "auth.json")
+        sources = (
+            (".mi.token", self.mi_token_home),
+            ("auth.json", auth_path),
+        )
+        for source, path in sources:
+            if not os.path.isfile(path):
+                continue
+            try:
+                with open(path, encoding="utf-8") as f:
+                    data = json.load(f)
+                if source == ".mi.token":
+                    token = dict(data)
+                else:
+                    token = {
+                        "passToken": str(data.get("passToken", "") or ""),
+                        "userId": str(data.get("userId", "") or ""),
+                        "deviceId": str(data.get("deviceId", "") or ""),
+                    }
+            except Exception as e:
+                self.log.warning(f"[AUTH-TOKEN] 读取 {source} 失败: {e}")
+                continue
+            if not token.get("passToken") or not token.get("deviceId"):
+                continue
+            key = (
+                token.get("passToken"),
+                token.get("userId"),
+                token.get("deviceId"),
+            )
+            if key in seen:
+                continue
+            seen.add(key)
+            candidates.append((source, token))
+        return candidates
+
+    def _save_token_file(self, token):
+        try:
+            tmp_path = self.mi_token_home + ".tmp"
+            with open(tmp_path, "w", encoding="utf-8") as f:
+                json.dump(token, f, indent=2)
+            os.replace(tmp_path, self.mi_token_home)
+        except Exception as e:
+            self.log.warning(f"[AUTH-TOKEN] 保存 .mi.token 失败: {e}")
+
+    def _sync_auth_json(self, token):
+        auth_path = os.path.join(self.config.conf_path, "auth.json")
+        try:
+            data = {}
+            if os.path.isfile(auth_path):
+                with open(auth_path, encoding="utf-8") as f:
+                    data = json.load(f)
+            if token.get("passToken"):
+                data["passToken"] = token["passToken"]
+            if token.get("userId"):
+                data["userId"] = token["userId"]
+            if token.get("deviceId"):
+                data["deviceId"] = token["deviceId"]
+            micoapi = token.get("micoapi")
+            if isinstance(micoapi, list) and len(micoapi) >= 2 and micoapi[1]:
+                data["serviceToken"] = micoapi[1]
+            tmp_path = auth_path + ".tmp"
+            with open(tmp_path, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2, ensure_ascii=False)
+            os.replace(tmp_path, auth_path)
+        except Exception as e:
+            self.log.warning(f"[AUTH-TOKEN] 同步 auth.json 失败: {e}")
+
+    async def _login_with_candidate(self, token, source):
+        session = ClientSession()
+        try:
+            mi_account = MiAccount(
+                session,
+                self.config.account,
+                self.config.password,
+                _SafeMiTokenStore(self.mi_token_home, self._sync_auth_json),
+            )
+            # 手动注入候选 token；token store 已改为失败不删除、成功原子写盘并同步 auth.json。
+            mi_account.token = dict(token)
+            result = await mi_account.login("micoapi")
+            self.log.info(
+                f"[AUTH-LOGIN] 使用 {source} 登录('micoapi') 返回: {result}"
+            )
+            if result:
+                return session, mi_account
+            await session.close()
+            return None
+        except Exception as e:
+            self.log.warning(f"[AUTH-LOGIN] 使用 {source} 登录异常: {e}")
+            await session.close()
+            return None
+
     async def login_miboy(self):
         self.log.info(
             f"[AUTH-LOGIN] 开始登录, account={self.config.account or '(空/扫码登录)'}"
         )
-        try:
-            mi_account = MiAccount(
-                self.mi_session,
-                self.config.account,
-                self.config.password,
-                str(self.mi_token_home),
-            )
-
-            self.set_token(mi_account)
-            token_info = mi_account.token
-            self.log.info(
-                f"[AUTH-LOGIN] MiAccount 创建成功, "
-                f"token keys={list(token_info.keys()) if token_info else 'None'}, "
-                f"has_passToken={'passToken' in (token_info or {})}, "
-                f".mi.token存在={os.path.isfile(self.mi_token_home)}"
-            )
-
-            login_result = await mi_account.login("micoapi")
-            self.log.info(
-                f"[AUTH-LOGIN] mi_account.login('micoapi') 返回: {login_result}"
-            )
-
-            if not login_result:
-                self._consecutive_failures += 1
-                self.log.warning(
-                    f"[AUTH-LOGIN] login 返回 False "
-                    f"(连续失败次数: {self._consecutive_failures})"
-                )
-
-                refreshed = await self._try_fresh_session_and_relogin(mi_account)
-                if refreshed:
-                    self.log.info("[AUTH-LOGIN] 使用全新 session 重新登录后成功")
-                    return True
-                else:
-                    self.mina_service = None
-                    self.miio_service = None
-                    self._last_login_ok = False
-                    self._last_login_time = time.time()
-                    self.log.warning(
-                        "[AUTH-LOGIN] 最终登录失败，"
-                        "passToken 可能已过期或被吊销，"
-                        "建议重新扫码登录或检查网络"
-                    )
-                    return False
-
-            self._consecutive_failures = 0
-            self.mina_service = MiNAService(mi_account)
-            self.miio_service = MiIOService(mi_account)
-            self._patch_account(mi_account)
-            self.login_acount = self.config.account
-            self.login_password = self.config.password
-            self._last_login_ok = True
-            self._last_login_time = time.time()
-            self.log.info(f"[AUTH-LOGIN] 登录完成. account={self.login_acount}")
-            return True
-
-        except KeyError as e:
+        candidates = self._load_token_candidates()
+        if not candidates:
             self._consecutive_failures += 1
             self.mina_service = None
             self.miio_service = None
             self._last_login_ok = False
             self._last_login_time = time.time()
             self.log.warning(
-                f"[AUTH-LOGIN] KeyError(API响应格式错误): {e}，"
-                "建议使用Cookie登录或访问小米官网验证"
+                "[AUTH-LOGIN] .mi.token 和 auth.json 都没有可用的 passToken，"
+                "需要重新扫码登录"
             )
             return False
-        except Exception as e:
-            self._consecutive_failures += 1
-            error_str = str(e)
-            is_70016 = "70016" in error_str or "登录验证失败" in error_str
-            self.mina_service = None
-            self.miio_service = None
-            self._last_login_ok = False
-            self._last_login_time = time.time()
-            if is_70016:
-                self.log.warning(
-                    f"[AUTH-LOGIN] 70016 错误(登录验证失败): {e}，"
-                    "passToken 在 micoapi 服务端可能已被吊销"
-                )
-            else:
-                self.log.warning(f"[AUTH-LOGIN] 异常: {e}")
-            return False
 
-    async def _try_fresh_session_and_relogin(self, old_mi_account):
-        self.log.info("[AUTH-FRESH] 尝试使用全新 session 重新登录...")
-        try:
-            old_session = self.mi_session
-            new_session = ClientSession()
-
-            new_account = MiAccount(
-                new_session,
-                self.config.account,
-                self.config.password,
-                str(self.mi_token_home),
-            )
-            self.set_token(new_account)
-
-            new_token = new_account.token
-            old_token = old_mi_account.token
+        for source, token in candidates:
+            device_tail = str(token.get("deviceId", ""))[-4:]
             self.log.info(
-                f"[AUTH-FRESH] 新 MiAccount token keys="
-                f"{list(new_token.keys()) if new_token else 'None'}, "
-                f"旧 token keys={list(old_token.keys()) if old_token else 'None'}"
+                f"[AUTH-LOGIN] 尝试候选凭据来源={source}, deviceId尾号={device_tail}"
             )
+            result = await self._login_with_candidate(token, source)
+            if not result:
+                continue
 
-            result = await new_account.login("micoapi")
-            self.log.info(f"[AUTH-FRESH] 新 session login 结果: {result}")
+            new_session, mi_account = result
+            old_session = self.mi_session
+            self.mi_session = new_session
+            try:
+                if old_session is not None and old_session is not new_session:
+                    await old_session.close()
+            except Exception:
+                pass
 
-            if result:
-                self.log.info("[AUTH-FRESH] 替换为新 session 和 account")
-                await old_session.close()
-                self.mi_session = new_session
-                self.mina_service = MiNAService(new_account)
-                self.miio_service = MiIOService(new_account)
-                self._patch_account(new_account)
-                self.login_acount = self.config.account
-                self.login_password = self.config.password
-                self._last_login_ok = True
-                self._last_login_time = time.time()
-                self._consecutive_failures = 0
-                return True
-            else:
-                self.log.warning("[AUTH-FRESH] 新 session 也失败了，关闭新 session")
-                await new_session.close()
-                return False
+            self.mina_service = MiNAService(mi_account)
+            self.miio_service = MiIOService(mi_account)
+            self._patch_account(mi_account)
+            self._save_token_file(mi_account.token)
+            self._sync_auth_json(mi_account.token)
+            self.login_acount = self.config.account
+            self.login_password = self.config.password
+            self._last_login_ok = True
+            self._last_login_time = time.time()
+            self._consecutive_failures = 0
+            self.log.info(
+                f"[AUTH-LOGIN] 登录完成. account={self.login_acount}, "
+                f"凭据来源={source}，已同步 .mi.token 和 auth.json"
+            )
+            return True
 
-        except Exception as e:
-            self.log.warning(f"[AUTH-FRESH] 过程异常: {e}")
-            return False
+        self._consecutive_failures += 1
+        self.mina_service = None
+        self.miio_service = None
+        self._last_login_ok = False
+        self._last_login_time = time.time()
+        self.log.warning(
+            "[AUTH-LOGIN] 所有候选凭据均登录失败，"
+            "本地 .mi.token 已保留未删除；可能需要重新扫码登录"
+        )
+        return False
 
     def _patch_account(self, mi_account):
         original_mi_request = mi_account.mi_request
@@ -365,6 +423,21 @@ class AuthManager:
             return {}
 
     def set_token(self, account):
+        # 内存里已有完整 token 时不要用 auth.json 覆盖；否则旧的扫码缓存
+        # 会把刚登录成功或刚续期得到的新 passToken 顶掉。
+        existing = account.token or {}
+        if (
+            existing.get("passToken")
+            and existing.get("userId")
+            and existing.get("deviceId")
+        ):
+            self.device_id = str(existing["deviceId"])
+            account.token = dict(existing)
+            self.log.debug(
+                f"[AUTH-set_token] 保留内存 token, "
+                f"userId={existing.get('userId')}, deviceId={self.device_id}"
+            )
+            return
         auth_path = os.path.join(self.config.conf_path, "auth.json")
         if os.path.isfile(auth_path):
             try:

@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>网易云音乐 - XiaoMusic</title>
+<style>
+  :root { --blue:#1677ff; --bg:#f5f7fb; --card:#fff; --text:#1f2937; --muted:#6b7280; --line:#e5e7eb; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background:var(--bg); color:var(--text); padding-bottom:90px; }
+  header { background:#111827; color:#fff; padding:12px 16px; display:flex; align-items:center; gap:12px; flex-wrap:wrap; position:sticky; top:0; z-index:20; }
+  header h1 { font-size:18px; margin:0; flex:1; min-width:150px; }
+  header a, header button { color:#fff; text-decoration:none; background:rgba(255,255,255,.12); border:0; border-radius:8px; padding:7px 11px; font-size:13px; cursor:pointer; }
+  main { max-width:1080px; margin:0 auto; padding:16px; }
+  .topbar { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 14px; display:flex; gap:12px; align-items:center; justify-content:space-between; flex-wrap:wrap; margin-bottom:14px; }
+  .status { font-size:14px; }
+  .status strong { color:#16a34a; }
+  .status a { color:var(--blue); text-decoration:none; margin-left:6px; }
+  select, input, button { font-family:inherit; }
+  select { border:1px solid var(--line); border-radius:8px; padding:8px 10px; background:#fff; font-size:14px; max-width:240px; }
+  .searchbar { display:flex; gap:10px; margin-bottom:14px; }
+  .searchbar input { flex:1; min-width:0; border:1px solid var(--line); border-radius:10px; padding:12px 14px; font-size:16px; outline:none; }
+  .searchbar input:focus { border-color:var(--blue); box-shadow:0 0 0 3px rgba(22,119,255,.12); }
+  .searchbar button { background:var(--blue); color:#fff; border:0; border-radius:10px; padding:0 22px; font-size:15px; cursor:pointer; }
+  .tabs { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px; }
+  .tabs button { border:1px solid var(--line); background:#fff; border-radius:999px; padding:8px 16px; font-size:14px; cursor:pointer; color:#374151; }
+  .tabs button.active { background:var(--blue); border-color:var(--blue); color:#fff; font-weight:600; }
+  .view-title { font-size:16px; font-weight:600; margin:12px 0; display:flex; align-items:center; gap:10px; }
+  .back-btn { border:1px solid var(--line); background:#fff; border-radius:8px; padding:6px 12px; cursor:pointer; font-size:13px; }
+  .list { display:flex; flex-direction:column; gap:8px; }
+  .item { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px; display:flex; align-items:center; gap:12px; }
+  .cover { width:52px; height:52px; border-radius:8px; background:#e5e7eb; object-fit:cover; flex-shrink:0; }
+  .cover.placeholder { display:flex; align-items:center; justify-content:center; color:#9ca3af; font-size:20px; }
+  .info { flex:1; min-width:0; }
+  .title { font-size:15px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .sub { font-size:13px; color:var(--muted); margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .play-btn { border:0; background:var(--blue); color:#fff; border-radius:8px; padding:9px 16px; font-size:14px; cursor:pointer; flex-shrink:0; }
+  .play-btn:disabled { opacity:.55; cursor:wait; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(160px, 1fr)); gap:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; overflow:hidden; cursor:pointer; transition:transform .15s, box-shadow .15s; }
+  .card:hover { transform:translateY(-2px); box-shadow:0 8px 22px rgba(0,0,0,.08); }
+  .card img { width:100%; aspect-ratio:1/1; object-fit:cover; display:block; background:#e5e7eb; }
+  .card .name { padding:9px 10px 4px; font-size:14px; font-weight:600; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; min-height:42px; }
+  .card .meta { padding:0 10px 10px; font-size:12px; color:var(--muted); }
+  .empty, .loading, .error { padding:38px 16px; text-align:center; color:var(--muted); background:var(--card); border:1px solid var(--line); border-radius:12px; }
+  .error { color:#dc2626; }
+  .player { position:fixed; left:0; right:0; bottom:0; background:#111827; color:#fff; padding:10px 16px; display:none; align-items:center; gap:14px; z-index:30; }
+  .player.show { display:flex; }
+  .player .p-title { font-size:14px; flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .player audio { height:38px; max-width:60%; }
+  .toast { position:fixed; left:50%; bottom:100px; transform:translateX(-50%); background:rgba(17,24,39,.92); color:#fff; padding:10px 16px; border-radius:10px; font-size:14px; opacity:0; pointer-events:none; transition:opacity .2s; z-index:50; max-width:90vw; text-align:center; }
+  .toast.show { opacity:1; }
+  @media (max-width:640px) {
+    .searchbar button { padding:0 16px; }
+    .player audio { max-width:58%; }
+    .item { padding:8px; gap:9px; }
+    .cover { width:46px; height:46px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>网易云音乐</h1>
+  <a href="/">返回首页</a>
+  <a href="/static/onlineSearch/index.html">在线搜索</a>
+  <a href="/static/default/setting.html#netease">登录设置</a>
+</header>
+
+<main>
+  <div class="topbar">
+    <div class="status" id="accountStatus">正在检查网易云登录状态...</div>
+    <div>
+      <label for="deviceSelect" style="font-size:13px;color:#6b7280;margin-right:6px;">播放到</label>
+      <select id="deviceSelect"><option value="web_device">本网页试听</option></select>
+    </div>
+  </div>
+
+  <div class="searchbar">
+    <input id="searchInput" type="search" placeholder="搜索网易云歌曲，例如：Die For You" enterkeyhint="search">
+    <button id="searchBtn" type="button">搜索</button>
+  </div>
+
+  <nav class="tabs" id="tabs">
+    <button type="button" data-view="search" class="active">搜索</button>
+    <button type="button" data-view="daily">每日推荐</button>
+    <button type="button" data-view="toplist">排行榜</button>
+    <button type="button" data-view="playlists">推荐歌单</button>
+  </nav>
+
+  <div class="view-title" id="viewTitle" style="display:none;"></div>
+  <div id="results"><div class="empty">输入歌名搜索，或点击上方“每日推荐 / 排行榜 / 推荐歌单”。</div></div>
+</main>
+
+<div class="player" id="playerBar">
+  <div class="p-title" id="playerTitle">未在播放</div>
+  <audio id="audio" controls preload="none"></audio>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const state = { view: 'search', keyword: '', page: 1, hasMore: false, playlistId: null, deviceId: 'web_device' };
+
+function esc(v) {
+  return String(v ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+}
+function formatDuration(d) {
+  let s = Number(d) || 0;
+  if (s > 10000) s = Math.floor(s / 1000);
+  const m = Math.floor(s / 60), r = s % 60;
+  return m + ':' + String(r).padStart(2, '0');
+}
+function toast(msg) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(el._timer);
+  el._timer = setTimeout(() => el.classList.remove('show'), 2600);
+}
+async function jget(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+
+async function loadAccount() {
+  try {
+    const data = await jget('/api/netease/status');
+    const el = $('accountStatus');
+    if (data.logged_in && data.account) {
+      el.innerHTML = '已登录：<strong>' + esc(data.account.nickname || '网易云用户') + '</strong>（点击右侧“登录设置”可退出或切换账号）';
+    } else {
+      el.innerHTML = '未登录，<a href="/static/default/setting.html#netease">点这里扫码登录网易云</a>';
+    }
+  } catch (e) {
+    $('accountStatus').textContent = '登录状态获取失败';
+  }
+}
+
+async function loadDevices() {
+  const sel = $('deviceSelect');
+  try {
+    const data = await jget('/getsetting?need_device_list=true');
+    const devices = Array.isArray(data.device_list) ? data.device_list : [];
+    const current = localStorage.getItem('cur_did') || data.mi_did || '';
+    for (const d of devices) {
+      const did = d.miotDID || d.did;
+      if (!did) continue;
+      const opt = document.createElement('option');
+      opt.value = String(did);
+      opt.textContent = (d.alias || d.name || '小爱音箱') + '（' + did + '）';
+      sel.appendChild(opt);
+    }
+    if (current && [...sel.options].some(o => o.value === String(current))) {
+      sel.value = String(current);
+    }
+    state.deviceId = sel.value;
+  } catch (e) {
+    console.warn('load devices failed', e);
+  }
+  sel.addEventListener('change', () => {
+    state.deviceId = sel.value;
+    localStorage.setItem('cur_did', sel.value);
+  });
+}
+
+function setViewTitle(html) {
+  const el = $('viewTitle');
+  if (!html) { el.style.display = 'none'; el.innerHTML = ''; return; }
+  el.style.display = 'flex';
+  el.innerHTML = html;
+}
+
+function renderList(items, emptyText) {
+  const box = $('results');
+  if (!Array.isArray(items) || items.length === 0) {
+    box.innerHTML = '<div class="empty">' + esc(emptyText || '没有找到歌曲') + '</div>';
+    return;
+  }
+  box.innerHTML = '<div class="list">' + items.map(item => {
+    const id = item.id || item.song_id || item.netease_id;
+    const cover = item.artwork ? '<img class="cover" src="' + esc(item.artwork) + '?param=120y120" referrerpolicy="no-referrer" alt="">' : '<div class="cover placeholder">♪</div>';
+    const sub = [item.artist, item.album, item.duration ? formatDuration(item.duration) : ''].filter(Boolean).join(' · ');
+    return '<div class="item">' + cover +
+      '<div class="info"><div class="title">' + esc(item.title || item.name) + '</div><div class="sub">' + esc(sub) + '</div></div>' +
+      '<button class="play-btn" type="button" data-song="' + esc(id) + '" data-title="' + esc(item.title || item.name) + '">播放</button></div>';
+  }).join('') + '</div>';
+
+  box.querySelectorAll('.play-btn').forEach(btn => {
+    btn.addEventListener('click', () => playSong(btn.dataset.song, btn.dataset.title, btn));
+  });
+}
+
+function renderCards(items, type) {
+  const box = $('results');
+  if (!Array.isArray(items) || items.length === 0) {
+    box.innerHTML = '<div class="empty">暂无数据</div>';
+    return;
+  }
+  box.innerHTML = '<div class="grid">' + items.map(item =>
+    '<div class="card" data-id="' + esc(item.id) + '" data-type="' + type + '">' +
+      (item.cover ? '<img src="' + esc(item.cover) + '?param=300y300" referrerpolicy="no-referrer" alt="">' : '<div style="aspect-ratio:1/1;background:#e5e7eb"></div>') +
+      '<div class="name">' + esc(item.name) + '</div>' +
+      '<div class="meta">' + (item.updateFrequency ? esc(item.updateFrequency) : (item.trackCount ? esc(item.trackCount) + ' 首' : '')) + '</div>' +
+    '</div>'
+  ).join('') + '</div>';
+  box.querySelectorAll('.card').forEach(card => {
+    card.addEventListener('click', () => {
+      if (card.dataset.type === 'toplist' || card.dataset.type === 'playlist') openPlaylist(card.dataset.id);
+    });
+  });
+}
+
+async function search(page) {
+  const kw = $('searchInput').value.trim();
+  if (!kw) { toast('请输入歌名'); return; }
+  state.view = 'search';
+  state.keyword = kw;
+  state.page = page || 1;
+  state.playlistId = null;
+  setViewTitle('搜索“' + esc(kw) + '”');
+  $('results').innerHTML = '<div class="loading">搜索中...</div>';
+  try {
+    const data = await jget('/api/netease/search?keyword=' + encodeURIComponent(kw) + '&page=' + state.page + '&limit=20');
+    if (!data.success) throw new Error(data.error || '搜索失败');
+    state.hasMore = data.data.length === 20;
+    renderList(data.data, '没有找到相关歌曲');
+    if (state.page > 1 || state.hasMore) addPager();
+  } catch (e) {
+    $('results').innerHTML = '<div class="error">搜索失败：' + esc(e.message) + '</div>';
+  }
+}
+
+function addPager() {
+  const pager = document.createElement('div');
+  pager.style.cssText = 'display:flex;justify-content:center;gap:12px;margin-top:16px;';
+  pager.innerHTML = '<button class="back-btn" type="button" id="prevPageBtn" ' + (state.page <= 1 ? 'disabled' : '') + '>上一页</button>' +
+    '<span style="align-self:center;font-size:13px;color:#6b7280">第 ' + state.page + ' 页</span>' +
+    '<button class="back-btn" type="button" id="nextPageBtn" ' + (state.hasMore ? '' : 'disabled') + '>下一页</button>';
+  $('results').appendChild(pager);
+  $('prevPageBtn').onclick = () => search(state.page - 1);
+  $('nextPageBtn').onclick = () => search(state.page + 1);
+}
+
+async function loadDaily() {
+  state.view = 'daily'; state.playlistId = null;
+  setViewTitle('每日推荐');
+  $('results').innerHTML = '<div class="loading">加载每日推荐...</div>';
+  try {
+    const data = await jget('/api/netease/daily');
+    if (!data.success) {
+      $('results').innerHTML = '<div class="error">' + esc(data.error || '加载失败') + ' <a href="/static/default/setting.html#netease">去登录</a></div>';
+      return;
+    }
+    renderList(data.data, '每日推荐为空');
+  } catch (e) {
+    $('results').innerHTML = '<div class="error">加载每日推荐失败：' + esc(e.message) + '</div>';
+  }
+}
+
+async function loadToplist() {
+  state.view = 'toplist'; state.playlistId = null;
+  setViewTitle('排行榜');
+  $('results').innerHTML = '<div class="loading">加载排行榜...</div>';
+  try {
+    const data = await jget('/api/netease/toplist');
+    if (!data.success) throw new Error(data.error || '加载失败');
+    renderCards(data.data, 'toplist');
+  } catch (e) {
+    $('results').innerHTML = '<div class="error">加载排行榜失败：' + esc(e.message) + '</div>';
+  }
+}
+
+async function loadPlaylists() {
+  state.view = 'playlists'; state.playlistId = null;
+  setViewTitle('推荐歌单');
+  $('results').innerHTML = '<div class="loading">加载推荐歌单...</div>';
+  try {
+    const data = await jget('/api/netease/personalized?limit=24');
+    if (!data.success) throw new Error(data.error || '加载失败');
+    renderCards(data.data, 'playlist');
+  } catch (e) {
+    $('results').innerHTML = '<div class="error">加载推荐歌单失败：' + esc(e.message) + '</div>';
+  }
+}
+
+async function openPlaylist(id) {
+  state.playlistId = id;
+  setViewTitle('<button class="back-btn" type="button" id="backBtn">← 返回</button><span id="playlistTitle">加载中...</span>');
+  $('backBtn').onclick = () => showView(state.view === 'toplist' ? 'toplist' : 'playlists');
+  $('results').innerHTML = '<div class="loading">加载歌单...</div>';
+  try {
+    const data = await jget('/api/netease/playlist/' + encodeURIComponent(id));
+    if (!data.success) throw new Error(data.error || '加载失败');
+    $('playlistTitle').textContent = data.name + '（' + data.data.length + ' 首）';
+    renderList(data.data, '歌单为空');
+  } catch (e) {
+    $('results').innerHTML = '<div class="error">加载歌单失败：' + esc(e.message) + '</div>';
+  }
+}
+
+async function playSong(songId, title, btn) {
+  if (!songId) return;
+  const did = $('deviceSelect').value || 'web_device';
+  if (btn) btn.disabled = true;
+  try {
+    if (did === 'web_device') {
+      const data = await jget('/api/netease/song_url?song_id=' + encodeURIComponent(songId));
+      if (!data.success || !data.url) throw new Error(data.error || '没有可播放直链');
+      $('playerTitle').textContent = title || ('歌曲 ' + songId);
+      $('playerBar').classList.add('show');
+      const audio = $('audio');
+      audio.src = data.url;
+      await audio.play();
+    } else {
+      const r = await fetch('/api/netease/play', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ song_id: songId, did: did, title: title || '' }),
+      });
+      const res = await r.json();
+      if (!res.success) throw new Error(res.error || '推送失败');
+      toast(res.message || '已推送到音箱');
+    }
+  } catch (e) {
+    toast('播放失败：' + (e.message || e));
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function showView(view) {
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.view === view));
+  if (view === 'search') {
+    if (state.keyword) search(1); else { setViewTitle(''); $('results').innerHTML = '<div class="empty">输入歌名搜索，或点击上方“每日推荐 / 排行榜 / 推荐歌单”。</div>'; }
+  } else if (view === 'daily') loadDaily();
+  else if (view === 'toplist') loadToplist();
+  else if (view === 'playlists') loadPlaylists();
+}
+
+document.querySelectorAll('#tabs button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    state.view = btn.dataset.view;
+    showView(state.view);
+  });
+});
+$('searchBtn').addEventListener('click', () => search(1));
+$('searchInput').addEventListener('keydown', e => { if (e.key === 'Enter') search(1); });
+
+loadAccount();
+loadDevices();
+</script>
+</body>
+</html>

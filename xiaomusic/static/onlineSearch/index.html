@@ -819,6 +819,7 @@
                    placeholder="请输入关键词进行搜索！"
                    enterkeyhint="search">
             <select class="search-select" id="pluginSelect">
+                <option value="netease">网易云音乐</option>
                 <option value="all">聚合搜索</option>
             </select>
             <select class="search-select" id="deviceSelect">
@@ -1066,7 +1067,8 @@
                     console.error('Plugin select element not found');
                     return;
                 }
-
+                // 音乐源列表由后端 /api/platforms 统一提供（包含内置网易云音乐源）
+                select.innerHTML = '';
                 // 统一处理对象格式：{"key": "value"}
                 Object.entries(data.data).forEach(([key, value]) => {
                     const option = document.createElement('option');
@@ -1074,6 +1076,10 @@
                     option.textContent = value;
                     select.appendChild(option);
                 });
+                // 默认优先选择网易云音乐源
+                if ([...select.options].some(o => o.value === 'netease')) {
+                    select.value = 'netease';
+                }
             }
         } catch (error) {
             console.error('Failed to load plugins:', error);

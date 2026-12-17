@@ -1,5 +1,6 @@
 """音乐管理路由"""
 
+import asyncio
 import base64
 import json
 import urllib.parse
@@ -18,6 +19,7 @@ from xiaomusic.api.dependencies import (
     verification,
     xiaomusic,
 )
+from xiaomusic import netease_service as ns
 from xiaomusic.api.models import (
     DidPlayMusic,
     MusicInfoObj,
@@ -155,6 +157,13 @@ async def get_media_source(request: Request):
     try:
         # 获取请求数据
         data = await request.json()
+        # 内置网易云结果：直接走网易云 weapi 取直链
+        if data.get("platform") == "netease" or data.get("netease_id"):
+            song_id = data.get("netease_id") or data.get("song_id") or data.get("id")
+            url, msg = await asyncio.to_thread(ns.get_song_url, song_id)
+            if not url:
+                return {"success": False, "error": msg, "url": ""}
+            return {"success": True, "url": url}
         # 调用公共函数处理
         return await xiaomusic.online_music_service.get_media_source_url(data)
     except Exception as e:
@@ -167,6 +176,10 @@ async def get_media_lyric(request: Request):
     try:
         # 获取请求数据
         data = await request.json()
+        # 内置网易云结果：直接取歌词
+        if data.get("platform") == "netease" or data.get("netease_id"):
+            song_id = data.get("netease_id") or data.get("song_id") or data.get("id")
+            return await asyncio.to_thread(ns.get_lyric, song_id)
         # 调用公共函数处理
         return await xiaomusic.get_media_lyric(data)
     except Exception as e:

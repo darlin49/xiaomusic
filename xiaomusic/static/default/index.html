@@ -9,7 +9,7 @@
     <link rel="preload" href="./materialicons.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="./materialiconsoutlined.woff2" as="font" type="font/woff2" crossorigin>
     <script src="./jquery-3.7.1.min.js?version=1780982533"></script>
-    <link rel="stylesheet" href="./main.css?version=1780982533">
+    <link rel="stylesheet" href="./main.css?version=202612180700">
     <link rel="icon" href="./favicon.ico">
 
     <!-- Google tag (gtag.js) -->
@@ -69,71 +69,147 @@
 
         <input id="upload-file" type="file" accept=".mp3,.m4a,.wav,.flac,.aac,.ogg,.ape" class="hidden-input" />
 
-        <div id="device-audio" class="audio-section">
-            <!-- 新增：进度条点击快进 -->
-            <progress class="progress" id="progress" value="0" max="100" role="progressbar" aria-label="播放进度"
-                      aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="未播放"
-                      onclick="seekTo(event)">
-
-            </progress>
-            <div class="time-info">
-                <span class="current-time" id="current-time">0:00</span>
-                <div class="current-song" id="playering-music">当前播放歌曲：无</div>
-                <span class="duration" id="duration">00:00</span>
-            </div>
-        </div>
         <audio id="audio" controls autoplay class="hidden-audio"></audio>
 
-        <div class="buttons">
-            <div class="player-controls button-group">
-                <div id="modeBtn" onclick="togglePlayMode()" class="control-button device-enable" role="button" aria-label="切换播放模式" tabindex="0">
-                    <span class="material-icons" aria-hidden="true">shuffle</span>
-                    <span class="tooltip">切换播放模式</span>
-                </div>
-                <div onclick="prevTrack()" class="control-button device-enable" role="button" aria-label="上一首" tabindex="0">
-                    <span class="material-icons" aria-hidden="true">skip_previous</span>
-                    <span class="tooltip">上一首</span>
+<!-- 网易云音乐面板：整体照搬小 AI (xiaoai-mb) 网易云页面排版 -->
+        <section class="nm-widget" id="nmWidget" aria-label="网易云音乐">
+            <div class="nm-head">
+                <span class="nm-brand">网易云音乐</span>
+                <span class="nm-status" id="nmStatus">检查登录状态...</span>
+            </div>
+            <div class="nm-body" id="nmBody">
+
+                <!-- ================= 首页 ================= -->
+                <div class="nm-home" id="nmHome">
+                    <div class="nm-home-search">
+                        <span class="material-icons nm-search-ico" aria-hidden="true">search</span>
+                        <input id="nmSearchInput" type="search" placeholder="搜索歌曲、歌单、歌手" enterkeyhint="search" autocomplete="off">
+                    </div>
+
+                    <div class="nm-entry-row">
+                        <button type="button" class="nm-entry grad-red" id="nmEntryDaily">
+                            <span class="material-icons" aria-hidden="true">today</span>
+                            <span class="nm-entry-title">每日推荐</span>
+                            <span class="nm-entry-sub">每日 30 首</span>
+                        </button>
+                        <button type="button" class="nm-entry grad-orange" id="nmEntryHeart" title="以红心歌曲开启心动模式">
+                            <span class="material-icons" aria-hidden="true">favorite</span>
+                            <span class="nm-entry-title">心动模式</span>
+                            <span class="nm-entry-sub">从红心歌单出发</span>
+                        </button>
+                        <button type="button" class="nm-entry grad-purple" id="nmEntryFm">
+                            <span class="material-icons" aria-hidden="true">radio</span>
+                            <span class="nm-entry-title">私人 FM</span>
+                            <span class="nm-entry-sub">随机推荐</span>
+                        </button>
+                        <button type="button" class="nm-entry grad-blue" id="nmEntryTop">
+                            <span class="material-icons" aria-hidden="true">bar_chart</span>
+                            <span class="nm-entry-title">排行榜</span>
+                            <span class="nm-entry-sub">官方榜单</span>
+                        </button>
+                        <button type="button" class="nm-entry grad-cyan" id="nmEntryAlbum">
+                            <span class="material-icons" aria-hidden="true">album</span>
+                            <span class="nm-entry-title">新碟上架</span>
+                            <span class="nm-entry-sub">最近发行的专辑</span>
+                        </button>
+                    </div>
+
+                    <section class="nm-sec" id="nmSecHistory">
+                        <div class="nm-sec-head">
+                            <h2>播放历史</h2>
+                            <span class="nm-cap nm-dim" id="nmHistCount"></span>
+                            <span class="nm-spacer"></span>
+                            <button type="button" class="nm-textbtn" id="nmHistRefresh">刷新</button>
+                            <button type="button" class="nm-textbtn" id="nmHistClear" style="color:#dc2626;">清空</button>
+                        </div>
+                        <div class="nm-progress" id="nmHistLoading" style="display:none;"></div>
+                        <div id="nmHistBody"></div>
+                    </section>
+
+                    <section class="nm-sec" id="nmSecMy">
+                        <div class="nm-sec-head">
+                            <h2>我的歌单</h2>
+                            <span class="nm-cap nm-dim" id="nmMyCount"></span>
+                            <span class="nm-spacer"></span>
+                            <button type="button" class="nm-textbtn" id="nmMyToggle" style="display:none;">展开全部</button>
+                            <button type="button" class="nm-textbtn" id="nmMyRefresh">刷新</button>
+                        </div>
+                        <div class="nm-progress" id="nmMyLoading" style="display:none;"></div>
+                        <div id="nmMyBody"></div>
+                    </section>
+
+                    <section class="nm-sec" id="nmSecRec">
+                        <div class="nm-sec-head">
+                            <h2>推荐歌单</h2>
+                            <span class="nm-chip" id="nmRecBadge" style="display:none;"></span>
+                            <span class="nm-spacer"></span>
+                            <button type="button" class="nm-textbtn" id="nmRecRefresh">刷新</button>
+                        </div>
+                        <div class="nm-progress" id="nmRecLoading" style="display:none;"></div>
+                        <div id="nmRecBody"></div>
+                    </section>
+
+                    <section class="nm-sec" id="nmSecTop">
+                        <div class="nm-sec-head">
+                            <h2>排行榜</h2>
+                            <span class="nm-cap nm-dim">点开看完整曲目</span>
+                            <span class="nm-spacer"></span>
+                            <button type="button" class="nm-textbtn" id="nmTopRefresh">刷新</button>
+                        </div>
+                        <div class="nm-progress" id="nmTopLoading" style="display:none;"></div>
+                        <div id="nmTopBody"></div>
+                    </section>
+
+                    <section class="nm-sec" id="nmSecAlbums">
+                        <div class="nm-sec-head">
+                            <h2>新碟上架</h2>
+                            <span class="nm-cap nm-dim">点开浏览曲目</span>
+                            <span class="nm-spacer"></span>
+                            <button type="button" class="nm-textbtn" id="nmAlbumRefresh">刷新</button>
+                        </div>
+                        <div class="nm-progress" id="nmAlbumLoading" style="display:none;"></div>
+                        <div id="nmAlbumBody"></div>
+                    </section>
                 </div>
 
-                <!-- 新增：快退10秒按钮 -->
-                <div id="rewindDiv" onclick="rewind()" class="control-button device-enable" role="button" aria-label="快退10秒"
-                     tabindex="0">
-                    <span class="material-icons" aria-hidden="true">replay_10</span>
-                    <span class="tooltip">快退10秒</span>
+                <!-- ================= 搜索页 ================= -->
+                <div class="nm-sv" id="nmSearchView" style="display:none;">
+                    <div class="nm-sv-head">
+                        <button type="button" class="nm-iconbtn" id="nmSearchBack" title="返回网易云音乐">
+                            <span class="material-icons" aria-hidden="true">arrow_back</span>
+                        </button>
+                        <div class="nm-searchbar">
+                            <span class="material-icons nm-search-ico" aria-hidden="true">search</span>
+                            <input id="nmSvInput" type="search" placeholder="搜索歌曲 / 歌单 / 歌手 / 专辑" enterkeyhint="search" autocomplete="off">
+                        </div>
+                    </div>
+                    <div class="nm-hot-chips" id="nmHotChips"></div>
+                    <div class="nm-sv-tabs" id="nmSvTabs">
+                        <button type="button" data-type="song" class="active"><span class="material-icons" aria-hidden="true">music_note</span>单曲</button>
+                        <button type="button" data-type="playlist"><span class="material-icons" aria-hidden="true">queue_music</span>歌单</button>
+                        <button type="button" data-type="artist"><span class="material-icons" aria-hidden="true">person</span>歌手</button>
+                        <button type="button" data-type="album"><span class="material-icons" aria-hidden="true">album</span>专辑</button>
+                    </div>
+                    <div class="nm-progress" id="nmSvLoading" style="display:none;"></div>
+                    <div id="nmSvBody"></div>
                 </div>
 
-                <div onclick="play()" class="control-button" role="button" aria-label="播放/暂停" tabindex="0">
-                    <span id="playPauseIcon" class="material-icons-outlined play"
-                          aria-hidden="true">play_circle_outline</span>
-                    <span class="tooltip">播放/暂停</span>
-                </div>
-
-                <!-- 新增：快进10秒按钮 -->
-                <div id="forwardDiv" onclick="forward()" class="control-button device-enable" role="button" aria-label="快进10秒"
-                     tabindex="0">
-                    <span class="material-icons" aria-hidden="true">forward_10</span>
-                    <span class="tooltip">快进10秒</span>
-                </div>
-
-                <!-- 新增：倍速调节按钮 -->
-                <div id="speedDiv" onclick="changePlaybackRate()" class="control-button device-enable" role="button"
-                     aria-label="调节播放速度" tabindex="0">
-                    <span class="material-icons" aria-hidden="true">speed</span>
-                    <!-- 这里实时显示倍速 -->
-                    <span id="playbackRateText" style="font-size:12px; margin-left:3px;">1.0x</span>
-                    <span class="tooltip">倍速调节</span>
-                </div>
-
-                <div onclick="nextTrack()" class="control-button device-enable" role="button" aria-label="下一首" tabindex="0">
-                    <span class="material-icons" aria-hidden="true">skip_next</span>
-                    <span class="tooltip">下一首</span>
-                </div>
-                <div id="stop" onclick="stopPlay()" class="control-button device-enable" role="button" aria-label="关机" tabindex="0">
-                    <span class="material-icons" aria-hidden="true">stop</span>
-                    <span class="tooltip">关机</span>
+                <!-- ================= 歌单 / 专辑 / 榜单 / 歌手浏览页 ================= -->
+                <div class="nm-col" id="nmColView" style="display:none;">
+                    <div class="nm-col-top">
+                        <button type="button" class="nm-iconbtn" id="nmColBack" title="返回">
+                            <span class="material-icons" aria-hidden="true">arrow_back</span>
+                        </button>
+                        <span class="nm-cap nm-dim">返回</span>
+                    </div>
+                    <div id="nmColBody"></div>
                 </div>
 
             </div>
+            <audio id="nmAudio" controls preload="none" class="nm-audio"></audio>
+        </section>
+
+        <div class="buttons">
             <div class="mode-controls button-group">
                 <div onclick="addToFavorites()" class="favorite icon-item device-enable" role="button" aria-label="收藏歌曲" tabindex="0">
                     <span class="material-icons" aria-hidden="true">favorite</span>
@@ -163,6 +239,84 @@
                     <span class="material-icons" aria-hidden="true">music_note</span>
                     <p>在线搜索</p>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 底部固定播放条 -->
+    <div class="bottom-player" id="bottomPlayer">
+        <div class="bottom-player-inner">
+            <div id="device-audio" class="audio-section">
+                <!-- 新增：进度条点击快进 -->
+                <progress class="progress" id="progress" value="0" max="100" role="progressbar" aria-label="播放进度"
+                          aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="未播放"
+                          onclick="seekTo(event)">
+
+                </progress>
+                <div class="time-info">
+                    <span class="current-time" id="current-time">0:00</span>
+                    <div class="current-song" id="playering-music">当前播放歌曲：无</div>
+                    <span class="duration" id="duration">00:00</span>
+                </div>
+            </div>
+            <div class="buttons">
+                <div class="player-controls button-group">
+                    <div id="modeBtn" onclick="togglePlayMode()" class="control-button device-enable" role="button" aria-label="切换播放模式" tabindex="0">
+                        <span class="material-icons" aria-hidden="true">shuffle</span>
+                        <span class="tooltip">切换播放模式</span>
+                    </div>
+                    <div onclick="prevTrack()" class="control-button device-enable" role="button" aria-label="上一首" tabindex="0">
+                        <span class="material-icons" aria-hidden="true">skip_previous</span>
+                        <span class="tooltip">上一首</span>
+                    </div>
+
+                    <!-- 新增：快退10秒按钮 -->
+                    <div id="rewindDiv" onclick="rewind()" class="control-button device-enable" role="button" aria-label="快退10秒"
+                         tabindex="0">
+                        <span class="material-icons" aria-hidden="true">replay_10</span>
+                        <span class="tooltip">快退10秒</span>
+                    </div>
+
+                    <div onclick="play()" class="control-button" role="button" aria-label="播放/暂停" tabindex="0">
+                        <span id="playPauseIcon" class="material-icons-outlined play"
+                              aria-hidden="true">play_circle_outline</span>
+                        <span class="tooltip">播放/暂停</span>
+                    </div>
+
+                    <!-- 新增：快进10秒按钮 -->
+                    <div id="forwardDiv" onclick="forward()" class="control-button device-enable" role="button" aria-label="快进10秒"
+                         tabindex="0">
+                        <span class="material-icons" aria-hidden="true">forward_10</span>
+                        <span class="tooltip">快进10秒</span>
+                    </div>
+
+                    <!-- 新增：倍速调节按钮 -->
+                    <div id="speedDiv" onclick="changePlaybackRate()" class="control-button device-enable" role="button"
+                         aria-label="调节播放速度" tabindex="0">
+                        <span class="material-icons" aria-hidden="true">speed</span>
+                        <!-- 这里实时显示倍速 -->
+                        <span id="playbackRateText" style="font-size:12px; margin-left:3px;">1.0x</span>
+                        <span class="tooltip">倍速调节</span>
+                    </div>
+
+                    <div onclick="nextTrack()" class="control-button device-enable" role="button" aria-label="下一首" tabindex="0">
+                        <span class="material-icons" aria-hidden="true">skip_next</span>
+                        <span class="tooltip">下一首</span>
+                    </div>
+                    <div id="queueToggleBtn" class="control-button" role="button" aria-label="播放队列" tabindex="0">
+                        <span class="material-icons" aria-hidden="true">queue_music</span>
+                        <span class="nm-qbadge" id="nmQBadge" style="display:none;">0</span>
+                        <span class="tooltip">播放队列</span>
+                    </div>
+                    <div id="stop" onclick="stopPlay()" class="control-button device-enable" role="button" aria-label="关机" tabindex="0">
+                        <span class="material-icons" aria-hidden="true">stop</span>
+                        <span class="tooltip">关机</span>
+                    </div>
+
+                </div>
+            </div>
+            <div class="footer" role="contentinfo">
+                Powered by XiaoMusic
             </div>
         </div>
     </div>
@@ -260,19 +414,15 @@
         <p>当前HOST: <span id="local-host"></span></p>
         <p>设置中的HOST: <span id="setting-host"></span></p>
         <div class="component-button-group">
-            <a href="./setting.html" target="_blank"><button>立即修改</button></a>
+            <a href="./setting.html?version=202612180700" target="_blank"><button>立即修改</button></a>
             <button onclick="nowarning()">继续并不再显示</button>
             <button onclick="toggleWarning()">取消</button>
         </div>
     </div>
-    <div class="footer" role="contentinfo">
-        Powered by XiaoMusic
-    </div>
-
     <!-- 屏幕阅读器状态通知区域 -->
     <div id="sr-announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 
-    <script src="./md.js?version=1780982533">
+    <script src="./md.js?version=202612180700">
     </script>
     <script>
         function goOnlineSearch() {
@@ -282,6 +432,10 @@
         // ===================== 新增功能：快进快退 + 倍速调节 =====================
         // 快退10秒
         function rewind() {
+            if (window.NeteasePlayer && window.NeteasePlayer.nudge(-10)) {
+                showToast('快退 10 秒');
+                return;
+            }
             const audio = document.getElementById('audio');
             if (audio.duration) {
                 audio.currentTime = Math.max(0, audio.currentTime - 10);
@@ -291,6 +445,10 @@
 
         // 快进10秒
         function forward() {
+            if (window.NeteasePlayer && window.NeteasePlayer.nudge(10)) {
+                showToast('快进 10 秒');
+                return;
+            }
             const audio = document.getElementById('audio');
             if (audio.duration) {
                 audio.currentTime = Math.min(audio.duration, audio.currentTime + 10);
@@ -303,14 +461,20 @@
         let currentRateIndex = 0;
 
         function changePlaybackRate() {
-            const audio = document.getElementById('audio');
             currentRateIndex = (currentRateIndex + 1) % playbackRates.length;
-            audio.playbackRate = playbackRates[currentRateIndex];
-            showToast(`播放速度：${playbackRates[currentRateIndex]}x`);
+            const rate = playbackRates[currentRateIndex];
+            if (window.NeteasePlayer && window.NeteasePlayer.setRate(rate)) {
+                showToast(`播放速度：${rate}x`);
+                document.getElementById('sr-announcer').textContent = `播放速度已调整为${rate}倍`;
+                document.getElementById("playbackRateText").innerText = rate + "x";
+                return;
+            }
+            const audio = document.getElementById('audio');
+            audio.playbackRate = rate;
+            showToast(`播放速度：${rate}x`);
             // 无障碍提示
-            document.getElementById('sr-announcer').textContent = `播放速度已调整为${playbackRates[currentRateIndex]}倍`;
+            document.getElementById('sr-announcer').textContent = `播放速度已调整为${rate}倍`;
 
-            let rate = playbackRates[currentRateIndex];
             // 更新界面显示（关键！）
             document.getElementById("playbackRateText").innerText = rate + "x";
         }
@@ -318,10 +482,11 @@
         // 进度条点击跳转
         function seekTo(e) {
             const progress = document.getElementById('progress');
+            const percent = e.offsetX / progress.offsetWidth;
+            if (window.NeteasePlayer && window.NeteasePlayer.seekFraction(percent)) return;
             const audio = document.getElementById('audio');
             if (!audio.duration) return;
 
-            const percent = e.offsetX / progress.offsetWidth;
             audio.currentTime = percent * audio.duration;
         }
 
@@ -339,6 +504,1432 @@
         }
 
     </script>
-</body>
+
+<!-- 临时播放队列抽屉（照搬小AI QueuePane） -->
+    <div class="nm-qpanel" id="nmQueuePanel" aria-label="播放队列">
+        <div class="nm-qpanel-inner">
+            <div class="nm-qhead">
+                <span class="material-icons nm-dim" aria-hidden="true">queue_music</span>
+                <span class="nm-qtitle">播放队列</span>
+                <span class="nm-qcount nm-dim" id="nmQueueCount">0 首</span>
+                <span class="nm-spacer"></span>
+                <button type="button" class="nm-textbtn" id="nmQueueClear" style="color:#dc2626;">清空</button>
+                <button type="button" class="nm-iconbtn" id="nmQueueClose" title="关闭">
+                    <span class="material-icons" aria-hidden="true">close</span>
+                </button>
+            </div>
+            <div class="nm-qbody" id="nmQueueBody"></div>
+        </div>
+    </div>
+    <script>
+    (function () {
+        var state = {
+            view: 'home',
+            loggedIn: false,
+            account: null,
+            hot: [],
+            hotIdx: 0,
+            myList: [],
+            myExpanded: false,
+            svType: 'song',
+            svQ: '',
+            svCache: {},
+            svPage: 1,
+            svHasMore: false,
+            col: null,
+            colFromArtist: null,
+            queue: [],
+            qIdx: 0,
+            playingId: '',
+            reqSeq: 0,
+            urlCache: {},
+            trackMap: {},
+            queueOpen: false,
+            history: []
+        };
+        var nmActive = false;
+
+        function byId(id) { return document.getElementById(id); }
+        function esc(v) {
+            return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+                return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+            });
+        }
+        function fmtDur(d) {
+            var s = Number(d) || 0;
+            if (s > 10000) s = Math.floor(s / 1000);
+            return Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+        }
+        function fmtCount(n) {
+            n = Number(n) || 0;
+            if (n >= 100000000) return (n / 100000000).toFixed(1).replace(/\.0$/, '') + '亿';
+            if (n >= 10000) return (n / 10000).toFixed(1).replace(/\.0$/, '') + '万';
+            return String(n);
+        }
+        function nmToast(text) {
+            var el = byId('nmToast');
+            if (!el) {
+                el = document.createElement('div');
+                el.id = 'nmToast';
+                el.className = 'nm-toast';
+                byId('nmWidget').appendChild(el);
+            }
+            el.textContent = text;
+            el.classList.add('show');
+            clearTimeout(el._t);
+            el._t = setTimeout(function () { el.classList.remove('show'); }, 2400);
+        }
+        function jget(url) {
+            return fetch(url).then(function (r) {
+                if (!r.ok) throw new Error('HTTP ' + r.status);
+                return r.json();
+            });
+        }
+        function showProgress(id, on) {
+            var el = byId(id);
+            if (el) el.style.display = on ? 'block' : 'none';
+        }
+
+        // ---------- 播放（web_device 本页队列播放，设备推送到音箱） ----------
+        function currentDid() {
+            var el = byId('did');
+            return (el && el.value) || 'web_device';
+        }
+        function markPlaying() {
+            document.querySelectorAll('#nmWidget .nm-track[data-song]').forEach(function (row) {
+                row.classList.toggle('on', String(row.dataset.song) === String(state.playingId));
+            });
+        }
+        function updatePlaceholder() {
+            var inp = byId('nmSearchInput');
+            if (!inp) return;
+            inp.placeholder = state.hot.length
+                ? '热门搜索：' + state.hot[state.hotIdx % state.hot.length]
+                : '搜索歌曲、歌单、歌手';
+        }
+
+        // ---------- 底部播放条同步（网易云本页试听 / 推送音箱） ----------
+        function nmTrackLabel(t) {
+            if (!t) return '';
+            var title = t.title || t.name || '';
+            var artist = t.artist || '';
+            return artist ? title + ' - ' + artist : title;
+        }
+        // 与服务端歌单「网易云播放队列」里的歌曲名格式保持一致：歌名-歌手
+        function nmPlaylistName(t) {
+            if (!t) return '';
+            var title = t.title || t.name || '';
+            var artist = t.artist || '';
+            return title + '-' + (artist || '未知歌手');
+        }
+        function nmSetBottomBar(playing, label, curSec, durSec) {
+            var textEl = byId('playering-music');
+            if (textEl && label != null) {
+                textEl.textContent = (playing ? '【播放中】 ' : '【暂停】 ') + label;
+            }
+            var icon = byId('playPauseIcon');
+            if (icon) icon.textContent = playing ? 'pause_circle_outline' : 'play_circle_outline';
+            var dur = Number(durSec) || 0;
+            var cur = Math.max(0, Number(curSec) || 0);
+            var pct = dur > 0 ? Math.min(100, (cur / dur) * 100) : 0;
+            var prog = byId('progress');
+            if (prog) { prog.value = pct; prog.setAttribute('aria-valuenow', String(Math.round(pct))); }
+            var ct = byId('current-time'); if (ct) ct.textContent = fmtDur(cur);
+            var de = byId('duration'); if (de) de.textContent = fmtDur(dur);
+        }
+        function nmAudioDuration() {
+            var audio = byId('nmAudio');
+            if (audio && isFinite(audio.duration) && audio.duration > 0) return audio.duration;
+            var t = state.queue[state.qIdx];
+            var d = t && t.duration ? Number(t.duration) : 0;
+            if (d > 10000) d = d / 1000;
+            return d > 0 ? d : 0;
+        }
+        function nmSyncBottomBar(playing) {
+            var audio = byId('nmAudio');
+            var t = state.queue[state.qIdx];
+            if (!t) return;
+            nmSetBottomBar(playing, nmTrackLabel(t), audio ? (audio.currentTime || 0) : 0, nmAudioDuration());
+        }
+        function nmSyncMusicSelect(t) {
+            try {
+                var label = nmPlaylistName(t);
+                if (!label) return;
+                localStorage.setItem('cur_music', label);
+                var mn = byId('music_name');
+                if (!mn) return;
+                for (var i = 0; i < mn.options.length; i++) {
+                    if (mn.options[i].value === label) { mn.value = label; break; }
+                }
+            } catch (e) {}
+        }
+
+        function playQueueCurrent() {
+            var t = state.queue[state.qIdx];
+            if (!t) { nmToast('播放完毕'); return; }
+            var songId = t.id || t.song_id;
+            if (!songId) { nextInQueue(); return; }
+            var audio = byId('nmAudio');
+            var mainAudio = byId('audio');
+            nmActive = true;
+            if (mainAudio) mainAudio.pause();
+            state.playingId = String(songId);
+            markPlaying();
+            renderQueue();
+            audio.classList.add('show');
+            getSongUrl(songId).then(function (url) {
+                audio.src = url;
+                return audio.play();
+            }).then(function () {
+                nmSyncBottomBar(true);
+                nmSyncMusicSelect(t);
+                nmToast('正在本页试听：' + (t.title || t.name || songId));
+                try {
+                    fetch('/api/history/add', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            song_id: String(songId), title: t.title || t.name || '', artist: t.artist || '',
+                            cover: t.artwork || t.cover || '', duration: t.duration || 0, source: 'web'
+                        })
+                    }).then(function () { setTimeout(loadHistory, 500); }).catch(function () {});
+                } catch (err) {}
+            }).catch(function (e) {
+                nmSyncBottomBar(false);
+                nmToast('播放失败：' + (e.message || e));
+            });
+        }
+        function nextInQueue() {
+            if (state.qIdx + 1 < state.queue.length) {
+                state.qIdx += 1;
+                playQueueCurrent();
+            } else {
+                state.playingId = '';
+                markPlaying();
+                if (nmActive) {
+                    var textEl = byId('playering-music');
+                    if (textEl) textEl.textContent = '【空闲中】';
+                    var icon = byId('playPauseIcon');
+                    if (icon) icon.textContent = 'play_circle_outline';
+                }
+                nmToast('列表已播完');
+            }
+        }
+        // 临时内存缓存：同一首歌 8 分钟内复用已取到的播放直链，不落盘、不下载歌曲文件
+        function getSongUrl(songId) {
+            var sid = String(songId);
+            var now = Date.now();
+            var hit = state.urlCache[sid];
+            if (hit && hit.expire > now) return Promise.resolve(hit.url);
+            return jget('/api/netease/song_url?song_id=' + encodeURIComponent(sid)).then(function (data) {
+                if (!data.success || !data.url) throw new Error(data.error || '没有可播放直链');
+                state.urlCache[sid] = { url: data.url, expire: now + 8 * 60 * 1000 };
+                return data.url;
+            });
+        }
+        function pushToDevice(track) {
+            var songId = track.id || track.song_id;
+            var title = track.title || track.name || '';
+            if (!songId) return;
+            state.playingId = String(songId);
+            markPlaying();
+            renderQueue();
+            var dsec = track.duration ? (track.duration > 10000 ? track.duration / 1000 : track.duration) : 0;
+            if (currentDid() !== 'web_device') nmSetBottomBar(true, nmTrackLabel(track), 0, dsec);
+            nmSyncMusicSelect(track);
+            fetch('/api/netease/play', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    song_id: songId, did: currentDid(), title: title,
+                    artist: track.artist || track.artists || '',
+                    cover: track.artwork || track.cover || '',
+                    duration: track.duration || 0
+                })
+            }).then(function (r) { return r.json(); }).then(function (res) {
+                if (!res.success) throw new Error(res.error || '推送失败');
+                nmToast(res.message || '已推送到音箱');
+                setTimeout(loadHistory, 600);
+            }).catch(function (e) {
+                nmToast('播放失败：' + (e.message || e));
+            });
+        }
+        function playTracks(tracks, startIdx) {
+            if (!tracks || !tracks.length) { nmToast('没有可播放的歌曲'); return; }
+            startIdx = startIdx || 0;
+            state.queue = tracks.map(normalizeTrack).filter(Boolean);
+            if (!state.queue.length) { nmToast('没有可播放的歌曲'); return; }
+            state.qIdx = Math.min(startIdx, state.queue.length - 1);
+            renderQueue();
+            syncQueueToPlaylist();
+            if (currentDid() === 'web_device') {
+                playQueueCurrent();
+            } else {
+                pushToDevice(state.queue[state.qIdx]);
+            }
+        }
+
+        // ---------- 临时播放队列（内存队列 + 同步到服务端「网易云播放队列」歌单） ----------
+        function renderQueue() {
+            var body = byId('nmQueueBody');
+            if (!body) return;
+            var q = state.queue || [];
+            byId('nmQueueCount').textContent = q.length + ' 首';
+            var badge = byId('nmQBadge');
+            if (q.length) {
+                badge.style.display = 'block';
+                badge.textContent = q.length > 99 ? '99+' : String(q.length);
+            } else {
+                badge.style.display = 'none';
+            }
+            if (!q.length) {
+                body.innerHTML = '<div class="nm-qempty">还没有曲目。去「网易云音乐」选择歌曲或歌单。</div>';
+                return;
+            }
+            body.innerHTML = q.map(function (t, i) {
+                var isCur = i === state.qIdx && String(t.id) === String(state.playingId);
+                var cover = t.artwork
+                    ? '<img class="nm-qthumb" src="' + esc(t.artwork) + '?param=80y80" referrerpolicy="no-referrer" alt="">'
+                    : '<div class="nm-qthumb ph">♪</div>';
+                var sub = [t.artist, t.album].filter(Boolean).join(' · ');
+                return '<div class="nm-qrow' + (isCur ? ' current' : '') + '" data-q-idx="' + i + '">' +
+                    '<div class="nm-qidx">' + (isCur ? '<span class="material-icons">play_arrow</span>' : (i + 1)) + '</div>' +
+                    cover +
+                    '<div class="nm-qinfo"><div class="nm-qname">' + esc(t.title) + '</div><div class="nm-qsub">' + esc(sub) + '</div></div>' +
+                    '<div class="nm-qdur">' + (t.duration ? fmtDur(t.duration) : '') + '</div>' +
+                    '<div class="nm-qacts">' +
+                    '<button type="button" class="nm-qact" data-q-play="' + i + '" title="播放这一首"><span class="material-icons">play_arrow</span></button>' +
+                    '<button type="button" class="nm-qact" data-q-up="' + i + '" title="上移"' + (i === 0 ? ' disabled' : '') + '><span class="material-icons">arrow_upward</span></button>' +
+                    '<button type="button" class="nm-qact" data-q-down="' + i + '" title="下移"' + (i >= q.length - 1 ? ' disabled' : '') + '><span class="material-icons">arrow_downward</span></button>' +
+                    '<button type="button" class="nm-qact danger" data-q-del="' + i + '" title="从播放队列删除"><span class="material-icons">delete_outline</span></button>' +
+                    '</div></div>';
+            }).join('');
+        }
+        function queueAdd(tracks, mode) {
+            var list = (tracks || []).map(normalizeTrack).filter(Boolean);
+            if (!list.length) { nmToast('没有可加入队列的曲目'); return; }
+            if (mode === 'next') {
+                var at = state.queue.length ? state.qIdx + 1 : 0;
+                for (var i = list.length - 1; i >= 0; i--) state.queue.splice(at, 0, list[i]);
+                nmToast('已加到下一首播放');
+            } else {
+                state.queue = state.queue.concat(list);
+                nmToast('已加到播放队列');
+            }
+            renderQueue();
+            syncQueueToPlaylist();
+        }
+        function queueJump(i) {
+            if (i < 0 || i >= state.queue.length) return;
+            state.qIdx = i;
+            renderQueue();
+            if (currentDid() === 'web_device') playQueueCurrent();
+            else pushToDevice(state.queue[i]);
+        }
+        function queueMove(from, to) {
+            if (to < 0 || to >= state.queue.length || from === to) return;
+            var cur = state.queue[state.qIdx];
+            var moved = state.queue.splice(from, 1)[0];
+            state.queue.splice(to, 0, moved);
+            var newIdx = state.queue.indexOf(cur);
+            state.qIdx = newIdx >= 0 ? newIdx : 0;
+            renderQueue();
+            syncQueueToPlaylist();
+        }
+        function queueRemove(i) {
+            if (i < 0 || i >= state.queue.length) return;
+            var wasCurrent = i === state.qIdx;
+            var wasPlaying = !!state.playingId;
+            state.queue.splice(i, 1);
+            if (i < state.qIdx) state.qIdx -= 1;
+            if (!state.queue.length) {
+                state.qIdx = 0;
+                state.playingId = '';
+                stopPreview();
+            } else if (wasCurrent) {
+                state.qIdx = Math.min(state.qIdx, state.queue.length - 1);
+                if (wasPlaying && currentDid() === 'web_device') {
+                    state.playingId = '';
+                    playQueueCurrent();
+                } else {
+                    state.playingId = '';
+                }
+            }
+            markPlaying();
+            renderQueue();
+            syncQueueToPlaylist();
+        }
+        function queueClear() {
+            state.queue = [];
+            state.qIdx = 0;
+            state.playingId = '';
+            stopPreview();
+            markPlaying();
+            renderQueue();
+            syncQueueToPlaylist();
+        }
+        function stopPreview() {
+            var audio = byId('nmAudio');
+            if (audio) {
+                try { audio.pause(); } catch (e) {}
+                audio.removeAttribute('src');
+                audio.classList.remove('show');
+            }
+            if (nmActive) {
+                nmActive = false;
+                var textEl = byId('playering-music');
+                if (textEl) textEl.textContent = '【空闲中】';
+                var icon = byId('playPauseIcon');
+                if (icon) icon.textContent = 'play_circle_outline';
+            }
+        }
+        function setQueueOpen(open) {
+            state.queueOpen = !!open;
+            var panel = byId('nmQueuePanel');
+            if (panel) panel.classList.toggle('open', state.queueOpen);
+            if (state.queueOpen) renderQueue();
+        }
+
+        // ---------- 队列同步到首页「选择播放列表」（服务端歌单：网易云播放队列） ----------
+        var QUEUE_LIST_NAME = '网易云播放队列';
+        var queueSyncTimer = null;
+        function updateQueuePlaylistOption(count) {
+            var sel = byId('music_list');
+            if (!sel) return;
+            var found = null;
+            for (var i = 0; i < sel.options.length; i++) {
+                if (sel.options[i].value === QUEUE_LIST_NAME) { found = sel.options[i]; break; }
+            }
+            if (!count) {
+                if (found) {
+                    var wasSel = sel.value === QUEUE_LIST_NAME;
+                    found.remove();
+                    if (wasSel && sel.options.length) {
+                        sel.value = sel.options[0].value;
+                        try { $(sel).trigger('change'); } catch (e) {}
+                    }
+                }
+                return;
+            }
+            var text = QUEUE_LIST_NAME + ' (' + count + ')';
+            if (found) {
+                found.text = text;
+            } else {
+                var opt = document.createElement('option');
+                opt.value = QUEUE_LIST_NAME;
+                opt.textContent = text;
+                sel.appendChild(opt);
+            }
+            if (sel.value === QUEUE_LIST_NAME) {
+                try { $(sel).trigger('change'); } catch (e) {}
+            }
+        }
+        function syncQueueToPlaylist() {
+            clearTimeout(queueSyncTimer);
+            queueSyncTimer = setTimeout(function () {
+                var songs = (state.queue || []).map(function (t) {
+                    return { id: t.id, title: t.title, artist: t.artist, album: t.album, artwork: t.artwork, duration: t.duration };
+                });
+                fetch('/api/netease/queue/sync', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ songs: songs })
+                }).then(function (r) { return r.json(); }).then(function (res) {
+                    if (res && res.success) {
+                        var cnt = typeof res.list_count === 'number' ? res.list_count : songs.length;
+                        updateQueuePlaylistOption(cnt);
+                    }
+                }).catch(function () {});
+            }, 300);
+        }
+        function applyServerQueue(preferredLabel, force) {
+            return jget('/api/netease/queue').then(function (data) {
+                var songs = (data && data.songs) || [];
+                var list = songs.map(normalizeTrack).filter(Boolean);
+                if (!list.length) {
+                    if (force) {
+                        state.queue = [];
+                        state.qIdx = 0;
+                        state.playingId = '';
+                        renderQueue();
+                    }
+                    return;
+                }
+                if (!force && state.queue.length) return;
+                var curId = state.playingId;
+                var oldIdx = state.qIdx;
+                state.queue = list;
+                var targetIdx = -1;
+                var label = preferredLabel || '';
+                if (!label) {
+                    var mn = byId('music_name');
+                    if (mn && mn.value) label = mn.value;
+                    if (!label) {
+                        try { label = localStorage.getItem('cur_music') || ''; } catch (e) {}
+                    }
+                }
+                if (label) {
+                    for (var i = 0; i < list.length; i++) {
+                        if (nmPlaylistName(list[i]) === label) { targetIdx = i; break; }
+                    }
+                }
+                if (targetIdx < 0 && curId) {
+                    for (var j = 0; j < list.length; j++) {
+                        if (String(list[j].id) === String(curId)) { targetIdx = j; break; }
+                    }
+                }
+                if (targetIdx < 0) targetIdx = Math.min(oldIdx, list.length - 1);
+                state.qIdx = Math.max(0, targetIdx);
+                renderQueue();
+            }).catch(function () {});
+        }
+        function loadQueueFromServer() {
+            return applyServerQueue('', false);
+        }
+
+        // 「选择播放列表」切到网易云播放队列时，把服务端队列同步回页面播放队列抽屉
+        document.addEventListener('nm-playlist-change', function (ev) {
+            var name = ev && ev.detail && ev.detail.name;
+            if (name !== QUEUE_LIST_NAME) return;
+            var mn = byId('music_name');
+            applyServerQueue((mn && mn.value) || '', true);
+        });
+
+        // 供 md.js 的底部播放条按钮调用：当本页正在放网易云队列时，按钮控制本页播放器
+        window.NeteasePlayer = {
+            isActive: function () { return nmActive; },
+            playSelected: function () {
+                var sel = byId('music_list');
+                var mn = byId('music_name');
+                if (!sel || sel.value !== QUEUE_LIST_NAME || !mn) return false;
+                if (currentDid() !== 'web_device') return false;
+                var label = mn.value;
+                if (!label || !state.queue.length) return false;
+                var idx = -1;
+                for (var i = 0; i < state.queue.length; i++) {
+                    if (nmPlaylistName(state.queue[i]) === label) { idx = i; break; }
+                }
+                if (idx < 0) return false;
+                var cur = state.queue[state.qIdx];
+                if (nmActive && cur && nmPlaylistName(cur) === label) return this.toggle();
+                queueJump(idx);
+                return true;
+            },
+            highlightByLabel: function (label) {
+                if (!label || !state.queue.length) return;
+                for (var i = 0; i < state.queue.length; i++) {
+                    if (nmPlaylistName(state.queue[i]) === label) {
+                        var id = String(state.queue[i].id);
+                        if (state.qIdx !== i || String(state.playingId) !== id) {
+                            state.qIdx = i;
+                            state.playingId = id;
+                            renderQueue();
+                            markPlaying();
+                        }
+                        return;
+                    }
+                }
+            },
+            toggle: function () {
+                if (!nmActive) return false;
+                var audio = byId('nmAudio');
+                if (!audio || !state.queue.length) return false;
+                if (audio.paused) {
+                    audio.play().catch(function (e) { nmToast('播放失败：' + (e.message || e)); });
+                } else {
+                    audio.pause();
+                }
+                return true;
+            },
+            next: function () {
+                if (!nmActive) return false;
+                if (state.qIdx + 1 < state.queue.length) queueJump(state.qIdx + 1);
+                else nextInQueue();
+                return true;
+            },
+            prev: function () {
+                if (!nmActive) return false;
+                var audio = byId('nmAudio');
+                if (audio && audio.currentTime > 3) {
+                    audio.currentTime = 0;
+                    return true;
+                }
+                if (state.qIdx > 0) queueJump(state.qIdx - 1);
+                return true;
+            },
+            stop: function () {
+                if (!nmActive) return false;
+                stopPreview();
+                return true;
+            },
+            seekFraction: function (pct) {
+                if (!nmActive) return false;
+                var audio = byId('nmAudio');
+                var dur = audio && isFinite(audio.duration) ? audio.duration : 0;
+                if (dur > 0) audio.currentTime = Math.max(0, Math.min(dur, pct * dur));
+                return true;
+            },
+            nudge: function (delta) {
+                if (!nmActive) return false;
+                var audio = byId('nmAudio');
+                if (audio && isFinite(audio.duration)) {
+                    audio.currentTime = Math.max(0, Math.min(audio.duration, audio.currentTime + delta));
+                }
+                return true;
+            },
+            setRate: function (rate) {
+                if (!nmActive) return false;
+                var audio = byId('nmAudio');
+                if (audio) audio.playbackRate = rate;
+                return true;
+            }
+        };
+
+        // ---------- 曲目行 ----------
+        function normalizeTrack(t) {
+            if (!t) return null;
+            var id = String(t.id || t.song_id || t.netease_id || '');
+            if (!id) return null;
+            return {
+                id: id,
+                title: t.title || t.name || '',
+                artist: t.artist || t.artists || '',
+                album: t.album || '',
+                artwork: t.artwork || t.cover || '',
+                duration: t.duration || 0
+            };
+        }
+        function trackRowHtml(t, opts) {
+            opts = opts || {};
+            var id = t.id || t.song_id || '';
+            var title = t.title || t.name || '';
+            var norm = normalizeTrack(t);
+            if (norm) state.trackMap[norm.id] = norm;
+            var cover = t.artwork || t.cover
+                ? '<img class="nm-thumb" src="' + esc(t.artwork || t.cover) + '?param=80y80" referrerpolicy="no-referrer" alt="">'
+                : '<div class="nm-thumb ph">♪</div>';
+            var sub = [t.artist || t.artists, t.album].filter(Boolean).join(' · ');
+            return '<div class="nm-track' + (String(id) === String(state.playingId) ? ' on' : '') + '" data-song="' + esc(id) + '">' +
+                cover +
+                '<div class="nm-track-info"><div class="nm-track-name">' + esc(title) + '</div>' +
+                '<div class="nm-track-sub">' + esc(sub) + '</div></div>' +
+                '<div class="nm-track-dur">' + (t.duration ? fmtDur(t.duration) : '') + '</div>' +
+                (opts.noActions ? '' :
+                '<div class="nm-track-acts">' +
+                '<button type="button" class="nm-track-act" data-play-song="' + esc(id) + '" title="播放"><span class="material-icons">play_arrow</span></button>' +
+                '<button type="button" class="nm-track-act" data-queue-add="' + esc(id) + '" title="加到播放队列末尾"><span class="material-icons">add</span></button>' +
+                '<button type="button" class="nm-track-act" data-queue-next="' + esc(id) + '" title="下一首播放"><span class="material-icons">playlist_add</span></button>' +
+                '</div>') +
+                '</div>';
+        }
+        function renderTrackList(tracks) {
+            if (!tracks || !tracks.length) return '<div class="nm-empty">还没有可展示的曲目</div>';
+            return '<div class="nm-track-list">' + tracks.map(trackRowHtml).join('') + '</div>';
+        }
+
+        // ---------- 首页数据 ----------
+        function loadStatus() {
+            return jget('/api/netease/status').then(function (data) {
+                state.loggedIn = !!(data && data.logged_in);
+                state.account = (data && data.account) || null;
+                var el = byId('nmStatus');
+                if (state.loggedIn && state.account) {
+                    el.innerHTML = '已登录：<strong>' + esc(state.account.nickname || '网易云用户') + '</strong>';
+                } else {
+                    el.innerHTML = '未登录，<a href="./setting.html?version=202612180700#netease" target="_blank">去登录</a>';
+                }
+                return data;
+            }).catch(function () {
+                byId('nmStatus').textContent = '登录状态获取失败';
+            });
+        }
+        function relTime(ts) {
+            ts = Number(ts) || 0;
+            if (ts > 1e12) ts = Math.floor(ts / 1000);
+            var diff = Math.floor(Date.now() / 1000) - ts;
+            if (diff < 60) return '刚刚';
+            if (diff < 3600) return Math.floor(diff / 60) + ' 分钟前';
+            if (diff < 86400) return Math.floor(diff / 3600) + ' 小时前';
+            var d = new Date(ts * 1000);
+            return (d.getMonth() + 1) + '-' + d.getDate() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+        }
+        function loadHistory() {
+            var body = byId('nmHistBody');
+            if (!body) return;
+            showProgress('nmHistLoading', true);
+            jget('/api/history?limit=20').then(function (data) {
+                var list = (data && data.data) || [];
+                state.history = list;
+                byId('nmHistCount').textContent = list.length ? '最近 ' + list.length + ' 条' : '';
+                if (!list.length) {
+                    body.innerHTML = '<div class="nm-empty">还没有播放记录，去播一首歌试试</div>';
+                    return;
+                }
+                body.innerHTML = '<div class="nm-track-list">' + list.map(function (h) {
+                    var sid = h.song_id ? String(h.song_id) : '';
+                    var src = h.source === 'web' ? '网页试听' : (h.source === 'netease' ? '网易云' : '小爱播放');
+                    var item = {
+                        id: sid,
+                        title: h.title || '未知歌曲',
+                        artist: h.artist || '',
+                        album: src + ' · ' + relTime(h.ts),
+                        artwork: h.cover || '',
+                        duration: h.duration || 0
+                    };
+                    return trackRowHtml(item, { noActions: !sid });
+                }).join('') + '</div>';
+            }).catch(function (e) {
+                body.innerHTML = '<div class="nm-error">获取播放历史失败：' + esc(e.message || e) + '</div>';
+            }).then(function () {
+                showProgress('nmHistLoading', false);
+            });
+        }
+
+        function loadHot() {
+            return jget('/api/netease/search/hot').then(function (data) {
+                if (data && data.success) {
+                    state.hot = data.searches || data.data || [];
+                    state.hotIdx = 0;
+                    updatePlaceholder();
+                    renderHotChips();
+                }
+            }).catch(function () {});
+        }
+        function renderHotChips() {
+            var box = byId('nmHotChips');
+            if (!box) return;
+            box.innerHTML = (state.hot || []).slice(0, 10).map(function (w) {
+                return '<button type="button" class="nm-hot-chip" data-hot="' + esc(w) + '">' + esc(w) + '</button>';
+            }).join('');
+        }
+
+        function playlistCardHtml(p, opts) {
+            opts = opts || {};
+            var cover = p.cover || p.pic_url || '';
+            var name = p.name || '';
+            var playCount = p.playCount != null ? p.playCount : p.play_count;
+            var metaBits = [];
+            if (playCount != null) metaBits.push('<span class="material-icons">play_arrow</span>' + esc(fmtCount(playCount)));
+            if (opts.trackCount && p.trackCount != null) metaBits.push(esc(p.trackCount) + ' 首');
+            if (opts.copywriter && p.copywriter) metaBits.push('<span class="nm-rec-copy">' + esc(p.copywriter) + '</span>');
+            return '<div class="nm-rec-card" data-pl-id="' + esc(p.id) + '" data-pl-name="' + esc(name) + '" data-pl-cover="' + esc(cover) + '">' +
+                '<div class="nm-cover-wrap">' +
+                (cover ? '<img class="nm-rec-cover" src="' + esc(cover) + '?param=240y240" referrerpolicy="no-referrer" alt="">' : '<div class="nm-rec-cover"></div>') +
+                '<div class="nm-hover">' +
+                '<button type="button" class="nm-playbtn" data-play-pl="' + esc(p.id) + '" title="播放整个歌单"><span class="material-icons">play_arrow</span></button>' +
+                '<button type="button" class="nm-playbtn add" data-add-pl="' + esc(p.id) + '" title="整个歌单加入播放队列"><span class="material-icons">queue_music</span></button>' +
+                '</div>' +
+                '</div>' +
+                '<div class="nm-rec-name">' + esc(name) + '</div>' +
+                '<div class="nm-rec-meta">' + metaBits.join(' ') + '</div>' +
+                '</div>';
+        }
+
+        function loadMy() {
+            var body = byId('nmMyBody');
+            if (!state.loggedIn) {
+                byId('nmMyCount').textContent = '';
+                byId('nmMyToggle').style.display = 'none';
+                body.innerHTML = '<div class="nm-my-login">' +
+                    '<span class="material-icons">account_circle</span>' +
+                    '<div><div class="t1">登录网易云音乐后查看「我的歌单」</div><div class="t2">当前未登录，可在「设置 → 网易云」中扫码登录</div></div>' +
+                    '<a href="./setting.html?version=202612180700#netease" target="_blank">去登录</a>' +
+                    '</div>';
+                return;
+            }
+            showProgress('nmMyLoading', true);
+            jget('/api/netease/user/playlists').then(function (data) {
+                if (data.success === false) throw new Error(data.error || '获取失败');
+                state.myList = data.data || data.playlists || [];
+                renderMy();
+            }).catch(function (e) {
+                body.innerHTML = '<div class="nm-error">获取我的歌单失败：' + esc(e.message || e) + '</div>';
+            }).then(function () {
+                showProgress('nmMyLoading', false);
+            });
+        }
+        function renderMy() {
+            var body = byId('nmMyBody');
+            var list = state.myList || [];
+            byId('nmMyCount').textContent = list.length ? list.length + ' 个收藏歌单' : '';
+            var toggle = byId('nmMyToggle');
+            if (list.length > 10) {
+                toggle.style.display = 'inline-block';
+                toggle.textContent = state.myExpanded ? '收起' : '展开全部';
+            } else {
+                toggle.style.display = 'none';
+            }
+            if (!list.length) {
+                body.innerHTML = '<div class="nm-empty">还没有可展示的收藏歌单</div>';
+                return;
+            }
+            var shown = state.myExpanded ? list : list.slice(0, 10);
+            body.innerHTML = '<div class="nm-rec-grid">' + shown.map(function (p) {
+                return playlistCardHtml(p, { trackCount: true });
+            }).join('') + '</div>';
+        }
+
+        function loadRec() {
+            showProgress('nmRecLoading', true);
+            jget('/api/netease/recommend/playlists?limit=12').then(function (data) {
+                if (data.success === false) throw new Error(data.error || '获取失败');
+                var badge = byId('nmRecBadge');
+                if (data.source === 'personalized') {
+                    badge.className = 'nm-chip red';
+                    badge.textContent = '个性推荐';
+                    badge.style.display = 'inline-block';
+                } else if (data.source === 'recommend') {
+                    badge.className = 'nm-chip blue';
+                    badge.textContent = '热门推荐';
+                    badge.style.display = 'inline-block';
+                } else {
+                    badge.style.display = 'none';
+                }
+                var list = data.data || [];
+                byId('nmRecBody').innerHTML = list.length
+                    ? '<div class="nm-rec-grid">' + list.map(function (p) {
+                        return playlistCardHtml(p, { copywriter: true });
+                    }).join('') + '</div>'
+                    : '<div class="nm-empty">还没有可显示的推荐歌单</div>';
+            }).catch(function (e) {
+                byId('nmRecBody').innerHTML = '<div class="nm-error">获取推荐歌单失败：' + esc(e.message || e) + '</div>';
+            }).then(function () {
+                showProgress('nmRecLoading', false);
+            });
+        }
+
+        function loadTop() {
+            showProgress('nmTopLoading', true);
+            jget('/api/netease/toplist').then(function (data) {
+                if (data.success === false) throw new Error(data.error || '获取失败');
+                var list = (data.data || data.toplist || []).slice(0, 12);
+                if (!list.length) {
+                    byId('nmTopBody').innerHTML = '<div class="nm-empty">暂无排行榜数据</div>';
+                    return;
+                }
+                byId('nmTopBody').innerHTML = '<div class="nm-top-grid">' + list.map(function (t) {
+                    var cover = t.cover || '';
+                    return '<div class="nm-top-card" data-top-id="' + esc(t.id) + '" data-top-name="' + esc(t.name || '') + '" data-top-cover="' + esc(cover) + '" data-top-play="' + esc(t.playCount || 0) + '">' +
+                        (cover ? '<img class="nm-top-cover" src="' + esc(cover) + '?param=120y120" referrerpolicy="no-referrer" alt="">' : '<div class="nm-top-cover"></div>') +
+                        '<div class="nm-top-info"><div class="nm-top-name">' + esc(t.name || '') + '</div>' +
+                        '<div class="nm-top-meta">' + esc(fmtCount(t.playCount || 0)) + ' 次播放</div></div>' +
+                        '<span class="material-icons">chevron_right</span></div>';
+                }).join('') + '</div>';
+            }).catch(function (e) {
+                byId('nmTopBody').innerHTML = '<div class="nm-error">获取排行榜失败：' + esc(e.message || e) + '</div>';
+            }).then(function () {
+                showProgress('nmTopLoading', false);
+            });
+        }
+
+        function loadAlbums() {
+            showProgress('nmAlbumLoading', true);
+            jget('/api/netease/newalbums').then(function (data) {
+                if (data.success === false) throw new Error(data.error || '获取失败');
+                var list = data.data || data.albums || [];
+                if (!list.length) {
+                    byId('nmAlbumBody').innerHTML = '<div class="nm-empty">暂无新碟数据</div>';
+                    return;
+                }
+                byId('nmAlbumBody').innerHTML = '<div class="nm-album-row">' + list.map(function (a) {
+                    var cover = a.pic_url || a.cover || '';
+                    return '<div class="nm-album-card" data-alb-id="' + esc(a.id) + '" data-alb-name="' + esc(a.name || '') + '" data-alb-cover="' + esc(cover) + '" data-alb-artist="' + esc(a.artist || '') + '">' +
+                        '<div class="nm-cover-wrap">' +
+                        (cover ? '<img class="nm-album-cover" src="' + esc(cover) + '?param=240y240" referrerpolicy="no-referrer" alt="">' : '<div class="nm-album-cover"></div>') +
+                        '<div class="nm-hover">' +
+                        '<button type="button" class="nm-playbtn" data-play-alb="' + esc(a.id) + '" title="播放整张专辑"><span class="material-icons">play_arrow</span></button>' +
+                        '<button type="button" class="nm-playbtn add" data-add-alb="' + esc(a.id) + '" title="整张专辑加入播放队列"><span class="material-icons">queue_music</span></button>' +
+                        '</div>' +
+                        '</div>' +
+                        '<div class="nm-album-name">' + esc(a.name || '') + '</div>' +
+                        '<div class="nm-album-artist">' + esc(a.artist || '未知歌手') + '</div>' +
+                        '</div>';
+                }).join('') + '</div>';
+            }).catch(function (e) {
+                byId('nmAlbumBody').innerHTML = '<div class="nm-error">获取新碟上架失败：' + esc(e.message || e) + '</div>';
+            }).then(function () {
+                showProgress('nmAlbumLoading', false);
+            });
+        }
+
+        function scrollToSec(id) {
+            var sec = byId(id);
+            var body = byId('nmBody');
+            if (!sec || !body) return;
+            body.scrollTo({ top: sec.offsetTop - 4, behavior: 'smooth' });
+        }
+
+        // ---------- 视图切换 ----------
+        function showView(name) {
+            state.view = name;
+            byId('nmHome').style.display = name === 'home' ? 'block' : 'none';
+            byId('nmSearchView').style.display = name === 'search' ? 'block' : 'none';
+            byId('nmColView').style.display = name === 'col' ? 'block' : 'none';
+            byId('nmBody').scrollTop = 0;
+        }
+        function showHome() {
+            showView('home');
+        }
+
+        // ---------- 搜索页 ----------
+        function submitSearch(q) {
+            var kw = (q || '').trim();
+            if (!kw) { nmToast('请输入关键词'); return; }
+            state.svQ = kw;
+            byId('nmSvInput').value = kw;
+            state.svCache = {};
+            showView('search');
+            runSearch(state.svType, 1, false);
+        }
+        function setSvTab(type) {
+            state.svType = type;
+            document.querySelectorAll('#nmSvTabs button').forEach(function (b) {
+                b.classList.toggle('active', b.dataset.type === type);
+            });
+        }
+        function runSearch(type, page, append) {
+            var kw = state.svQ;
+            if (!kw) return;
+            state.svPage = page || 1;
+            var key = type + '\u0000' + kw;
+            var box = byId('nmSvBody');
+            if (!append) showProgress('nmSvLoading', true);
+            jget('/api/netease/search?keyword=' + encodeURIComponent(kw) + '&type=' + encodeURIComponent(type) + '&page=' + state.svPage + '&limit=20')
+                .then(function (data) {
+                    if (data.success === false) throw new Error(data.error || '搜索失败');
+                    var items = data.data || [];
+                    state.svHasMore = items.length >= 20;
+                    if (type === 'song' && append) state.svCache[key] = (state.svCache[key] || []).concat(items);
+                    else state.svCache[key] = items;
+                    renderSearchResult(type, state.svCache[key], append);
+                })
+                .catch(function (e) {
+                    if (!append) box.innerHTML = '<div class="nm-error">搜索失败：' + esc(e.message || e) + '</div>';
+                    else nmToast('加载更多失败：' + (e.message || e));
+                })
+                .then(function () {
+                    if (!append) showProgress('nmSvLoading', false);
+                });
+        }
+        function renderSearchResult(type, items, append) {
+            var box = byId('nmSvBody');
+            items = items || [];
+            if (type === 'song') {
+                var head = '<div class="nm-result-head"><span class="txt">“' + esc(state.svQ) + '”的单曲 · ' + items.length + ' 首</span>' +
+                    '<span class="nm-spacer"></span>' +
+                    '<button type="button" class="nm-playall"' + (items.length ? '' : ' disabled') + '><span class="material-icons">play_arrow</span>播放全部</button></div>';
+                var listHtml = items.length ? items.map(trackRowHtml).join('') : '<div class="nm-empty">还没有找到相关的单曲</div>';
+                var moreHtml = (state.svHasMore && !append)
+                    ? '<button type="button" class="nm-textbtn" id="nmSvMore" style="display:block;margin:8px auto 4px;">加载更多</button>'
+                    : '';
+                var html = head + '<div class="nm-track-list">' + listHtml + '</div>' + moreHtml;
+                if (append) {
+                    var oldMore = byId('nmSvMore');
+                    if (oldMore) oldMore.remove();
+                    var tl = box.querySelector('.nm-track-list');
+                    if (tl) tl.insertAdjacentHTML('beforeend', items.slice(-20).map(trackRowHtml).join(''));
+                    // 重新按缓存渲染以拿到完整列表
+                    box.innerHTML = head + '<div class="nm-track-list">' + (state.svCache[type + '\u0000' + state.svQ] || []).map(trackRowHtml).join('') + '</div>' +
+                        ((state.svHasMore) ? '<button type="button" class="nm-textbtn" id="nmSvMore" style="display:block;margin:8px auto 4px;">加载更多</button>' : '');
+                } else {
+                    box.innerHTML = html;
+                }
+                markPlaying();
+                return;
+            }
+            var headTxt, bodyHtml;
+            if (type === 'playlist') {
+                headTxt = '“' + state.svQ + '”的歌单 · ' + items.length + ' 个';
+                bodyHtml = items.length ? '<div class="nm-pl-grid">' + items.map(function (p) {
+                    var cover = p.cover || p.cover_url || '';
+                    return '<div class="nm-mini-card" data-pl-id="' + esc(p.id) + '" data-pl-name="' + esc(p.name || '') + '" data-pl-cover="' + esc(cover) + '">' +
+                        (cover ? '<img class="nm-mini-cover" src="' + esc(cover) + '?param=200y200" referrerpolicy="no-referrer" alt="">' : '<div class="nm-mini-cover"></div>') +
+                        '<div class="nm-mini-name">' + esc(p.name || '') + '</div>' +
+                        '<div class="nm-mini-meta">' + esc(fmtCount(p.play_count || p.playCount || 0)) + ' 播放 · ' + esc(p.track_count || p.trackCount || 0) + ' 首</div></div>';
+                }).join('') + '</div>' : '<div class="nm-empty">还没有找到相关的歌单</div>';
+            } else if (type === 'artist') {
+                headTxt = '“' + state.svQ + '”的歌手 · ' + items.length + ' 位（点开查看曲目）';
+                bodyHtml = items.length ? items.map(function (a) {
+                    var pic = a.pic_url || a.cover || '';
+                    var alias = (a.alias && a.alias.length) ? ' <span class="nm-dim">' + esc(a.alias.join(' / ')) + '</span>' : '';
+                    return '<div class="nm-artist-row" data-art-id="' + esc(a.id) + '" data-art-name="' + esc(a.name || '') + '" data-art-pic="' + esc(pic) + '">' +
+                        (pic ? '<img class="nm-artist-avatar" src="' + esc(pic) + '?param=100y100" referrerpolicy="no-referrer" alt="">' : '<div class="nm-artist-avatar"></div>') +
+                        '<div class="nm-artist-info"><div class="nm-artist-name">' + esc(a.name || '') + alias + '</div>' +
+                        '<div class="nm-artist-sub">' + esc(a.music_size || 0) + ' 首歌 · ' + esc(a.album_size || 0) + ' 张专辑</div></div>' +
+                        '<span class="material-icons nm-dim">chevron_right</span></div>';
+                }).join('') : '<div class="nm-empty">还没有找到相关的歌手</div>';
+            } else {
+                headTxt = '“' + state.svQ + '”的专辑 · ' + items.length + ' 张（点开浏览曲目）';
+                bodyHtml = items.length ? '<div class="nm-pl-grid">' + items.map(function (a) {
+                    var pic = a.pic_url || a.cover || '';
+                    return '<div class="nm-mini-card" data-alb-id="' + esc(a.id) + '" data-alb-name="' + esc(a.name || '') + '" data-alb-cover="' + esc(pic) + '" data-alb-artist="' + esc(a.artist || '') + '">' +
+                        (pic ? '<img class="nm-mini-cover" src="' + esc(pic) + '?param=200y200" referrerpolicy="no-referrer" alt="">' : '<div class="nm-mini-cover"></div>') +
+                        '<div class="nm-mini-name">' + esc(a.name || '') + '</div>' +
+                        '<div class="nm-mini-meta">' + esc(a.artist || '未知歌手') + '</div></div>';
+                }).join('') + '</div>' : '<div class="nm-empty">还没有找到相关的专辑</div>';
+            }
+            box.innerHTML = '<div class="nm-result-head"><span class="txt">' + headTxt + '</span></div>' + bodyHtml;
+        }
+
+        // ---------- 详情浏览页 ----------
+        function renderCol() {
+            var col = state.col;
+            var body = byId('nmColBody');
+            if (!col) { body.innerHTML = ''; return; }
+            var kindLabel = col.kind === 'album' ? '专辑' : col.kind === 'toplist' ? '榜单' : col.kind === 'artist' ? '歌手' : col.kind === 'playlist' ? '歌单' : col.kind;
+            var coverHtml = col.cover
+                ? '<img class="nm-col-cover" src="' + esc(col.cover) + '?param=300y300" referrerpolicy="no-referrer" alt="">'
+                : '<div class="nm-col-cover empty"><span class="material-icons">queue_music</span></div>';
+            var sub = col.sub || '';
+            var desc = col.desc || '';
+            var meta = col.loading ? '加载曲目…' : ((col.tracks ? col.tracks.length : 0) + ' 首');
+            var hero = '<div class="nm-col-hero">' +
+                '<div class="nm-col-cover-wrap">' + coverHtml + '</div>' +
+                '<div class="nm-col-info">' +
+                '<div class="nm-col-kind">' + esc(kindLabel) + '</div>' +
+                '<h1 class="nm-col-title">' + esc(col.title || '曲目列表') + '</h1>' +
+                (sub ? '<div class="nm-col-sub">' + esc(sub) + '</div>' : '') +
+                (desc ? '<div class="nm-col-desc">' + esc(desc) + '</div>' : '') +
+                '<div class="nm-col-meta">' + esc(meta) + '</div>' +
+                '<div class="nm-col-actions"><button type="button" class="nm-playall" id="nmColPlayAll"' + (!col.tracks || !col.tracks.length ? ' disabled' : '') + '><span class="material-icons">play_arrow</span>播放全部</button></div>' +
+                '</div></div>';
+            var albumsHtml = '';
+            if (col.kind === 'artist' && col.albums && col.albums.length) {
+                albumsHtml = '<div class="nm-col-albums">' + col.albums.map(function (a) {
+                    var cover = a.pic_url || a.cover || '';
+                    return '<div class="nm-album-card" data-col-alb-id="' + esc(a.id) + '" data-col-alb-name="' + esc(a.name || '') + '" data-col-alb-cover="' + esc(cover) + '" data-col-alb-artist="' + esc(a.artist || col.title || '') + '">' +
+                        (cover ? '<img class="nm-album-cover" src="' + esc(cover) + '?param=200y200" referrerpolicy="no-referrer" alt="">' : '<div class="nm-album-cover"></div>') +
+                        '<div class="nm-album-name">' + esc(a.name || '') + '</div></div>';
+                }).join('') + '</div>';
+            }
+            var tracksHtml = '';
+            if (col.loading) {
+                tracksHtml = '<div class="nm-empty">加载曲目…</div>';
+            } else if (col.error) {
+                tracksHtml = '<div class="nm-error">' + esc(col.error) + '</div>';
+            } else {
+                tracksHtml = '<div class="nm-track-list">' + renderTrackList(col.tracks) + '</div>';
+                if (col.kind === 'artist' && col.more) {
+                    tracksHtml += '<button type="button" class="nm-textbtn" id="nmColMore" style="display:block;margin:8px auto 4px;">加载更多曲目</button>';
+                }
+            }
+            body.innerHTML = hero + albumsHtml + tracksHtml;
+            markPlaying();
+        }
+        function openCol(col) {
+            state.col = col;
+            showView('col');
+            renderCol();
+        }
+        function openPlaylist(id, name, cover, kind, sub) {
+            var seq = ++state.reqSeq;
+            var from = state.view;
+            openCol({ kind: kind || 'playlist', id: id, title: name, cover: cover, sub: sub || '', loading: true, tracks: [], from: from });
+            jget('/api/netease/playlist/' + encodeURIComponent(id)).then(function (data) {
+                if (seq !== state.reqSeq) return;
+                var col = state.col;
+                if (!col) return;
+                if (data.success === false) throw new Error(data.error || '获取失败');
+                col.title = data.name || col.title;
+                col.cover = data.cover || col.cover;
+                col.sub = (data.creator && data.creator.nickname ? 'by ' + data.creator.nickname : '') +
+                    (data.playCount ? ' · ' + fmtCount(data.playCount) + ' 次播放' : '');
+                col.tracks = data.data || data.tracks || [];
+                col.loading = false;
+                col.error = '';
+                renderCol();
+            }).catch(function (e) {
+                if (seq !== state.reqSeq) return;
+                if (state.col) { state.col.loading = false; state.col.error = '获取歌单失败：' + (e.message || e); renderCol(); }
+            });
+        }
+        function openAlbum(id, name, cover, artist) {
+            var seq = ++state.reqSeq;
+            var from = state.view;
+            var backArtist = (from === 'col' && state.col && state.col.kind === 'artist') ? state.col : null;
+            openCol({ kind: 'album', id: id, title: name, cover: cover, sub: artist || '', loading: true, tracks: [], from: from, backArtist: backArtist });
+            jget('/api/netease/album/' + encodeURIComponent(id)).then(function (data) {
+                if (seq !== state.reqSeq) return;
+                var col = state.col;
+                if (!col) return;
+                if (data.success === false) throw new Error(data.error || '获取失败');
+                col.title = data.name || col.title;
+                col.cover = data.cover || col.cover;
+                col.sub = data.artist || col.sub;
+                col.tracks = data.data || data.tracks || [];
+                col.loading = false;
+                renderCol();
+            }).catch(function (e) {
+                if (seq !== state.reqSeq) return;
+                if (state.col) { state.col.loading = false; state.col.error = '获取专辑失败：' + (e.message || e); renderCol(); }
+            });
+        }
+        function openArtist(id, name, pic) {
+            var seq = ++state.reqSeq;
+            openCol({ kind: 'artist', id: id, title: name, cover: pic, sub: '', desc: '', loading: true, tracks: [], albums: [], more: false, from: state.view });
+            jget('/api/netease/artist/' + encodeURIComponent(id)).then(function (data) {
+                if (seq !== state.reqSeq) return;
+                var col = state.col;
+                if (!col) return;
+                if (data.success === false) throw new Error(data.error || '获取失败');
+                var a = data.artist || {};
+                col.title = a.name || data.name || col.title;
+                col.cover = a.pic_url || data.cover || col.cover;
+                var bits = [];
+                if (a.alias && a.alias.length) bits.push(a.alias.join(' / '));
+                if (a.music_size) bits.push(a.music_size + ' 首歌');
+                if (a.album_size) bits.push(a.album_size + ' 张专辑');
+                col.sub = bits.join(' · ');
+                col.desc = a.desc || '';
+                col.tracks = data.data || data.tracks || [];
+                col.albums = data.albums || [];
+                col.more = col.tracks.length >= 50;
+                col.loading = false;
+                renderCol();
+            }).catch(function (e) {
+                if (seq !== state.reqSeq) return;
+                if (state.col) { state.col.loading = false; state.col.error = '获取歌手失败：' + (e.message || e); renderCol(); }
+            });
+        }
+        function loadMoreArtist() {
+            var col = state.col;
+            if (!col || col.kind !== 'artist' || !col.id) return;
+            var seq = state.reqSeq;
+            jget('/api/netease/artist/' + encodeURIComponent(col.id) + '/songs?offset=' + col.tracks.length + '&limit=50&order=hot')
+                .then(function (data) {
+                    if (seq !== state.reqSeq || state.col !== col) return;
+                    if (data.success === false) throw new Error(data.error || '获取失败');
+                    var seen = {};
+                    col.tracks.forEach(function (t) { seen[String(t.id)] = true; });
+                    (data.data || data.tracks || []).forEach(function (t) {
+                        if (t.id && !seen[String(t.id)]) { seen[String(t.id)] = true; col.tracks.push(t); }
+                    });
+                    col.more = !!data.more;
+                    renderCol();
+                }).catch(function (e) { nmToast('加载更多失败：' + (e.message || e)); });
+        }
+
+        // ---------- 首页入口 ----------
+        function openDaily() {
+            var seq = ++state.reqSeq;
+            openCol({ kind: '每日推荐', id: '', title: '每日推荐', cover: '', sub: '每日推荐歌曲', loading: true, tracks: [], from: state.view });
+            jget('/api/netease/daily').then(function (data) {
+                if (seq !== state.reqSeq) return;
+                var col = state.col;
+                if (!col) return;
+                if (data.success === false) throw new Error(data.error || '获取失败');
+                col.tracks = data.data || data.tracks || [];
+                col.cover = (col.tracks[0] && (col.tracks[0].artwork || col.tracks[0].cover)) || '';
+                col.loading = false;
+                renderCol();
+            }).catch(function (e) {
+                if (seq !== state.reqSeq) return;
+                if (state.col) { state.col.loading = false; state.col.error = '获取每日推荐失败：' + (e.message || e); renderCol(); }
+            });
+        }
+        function openHeart() {
+            var seq = ++state.reqSeq;
+            openCol({ kind: '心动模式', id: '', title: '心动模式', cover: '', sub: '从红心歌单出发', loading: true, tracks: [], from: state.view });
+            jget('/api/netease/liked').then(function (data) {
+                var ids = (data && (data.ids || data.data)) || [];
+                if (!ids.length) throw new Error('红心歌单是空的，先收藏几首歌吧');
+                return jget('/api/netease/hotmode?seed=' + encodeURIComponent(String(ids[0])));
+            }).then(function (data) {
+                if (seq !== state.reqSeq) return;
+                var col = state.col;
+                if (!col) return;
+                if (data.success === false) throw new Error(data.error || '获取失败');
+                col.tracks = data.data || data.tracks || [];
+                col.cover = (col.tracks[0] && (col.tracks[0].artwork || col.tracks[0].cover)) || '';
+                col.loading = false;
+                renderCol();
+            }).catch(function (e) {
+                if (seq !== state.reqSeq) return;
+                if (state.col) { state.col.loading = false; state.col.error = '心动模式失败：' + (e.message || e); renderCol(); }
+            });
+        }
+        function openFm() {
+            var seq = ++state.reqSeq;
+            openCol({ kind: '私人 FM', id: '', title: '私人 FM', cover: '', sub: '随机推荐', loading: true, tracks: [], from: state.view });
+            jget('/api/netease/fm').then(function (data) {
+                if (seq !== state.reqSeq) return;
+                var col = state.col;
+                if (!col) return;
+                var tracks = data.data || data.tracks || [];
+                if (!tracks.length) throw new Error('私人 FM 暂时没有可用曲目，请稍后重试');
+                col.tracks = tracks;
+                col.cover = (tracks[0] && (tracks[0].artwork || tracks[0].cover)) || '';
+                col.loading = false;
+                renderCol();
+            }).catch(function (e) {
+                if (seq !== state.reqSeq) return;
+                if (state.col) { state.col.loading = false; state.col.error = e.message || String(e); renderCol(); }
+            });
+        }
+
+        // ---------- 事件绑定 ----------
+        document.addEventListener('DOMContentLoaded', function () {
+            loadStatus().then(function () {
+                loadMy();
+            });
+            loadHistory();
+            loadHot();
+            loadRec();
+            loadTop();
+            loadAlbums();
+
+            setInterval(function () {
+                if (!state.hot.length) return;
+                state.hotIdx = (state.hotIdx + 1) % state.hot.length;
+                updatePlaceholder();
+            }, 5000);
+
+            // 首页搜索框
+            byId('nmSearchInput').addEventListener('keydown', function (e) {
+                if (e.key === 'Enter') { e.preventDefault(); submitSearch(this.value); }
+            });
+            // 搜索页
+            byId('nmSvInput').addEventListener('keydown', function (e) {
+                if (e.key === 'Enter') { e.preventDefault(); submitSearch(this.value); }
+            });
+            byId('nmSearchBack').addEventListener('click', showHome);
+            byId('nmSvTabs').addEventListener('click', function (e) {
+                var btn = e.target.closest('button[data-type]');
+                if (!btn) return;
+                setSvTab(btn.dataset.type);
+                runSearch(state.svType, 1, false);
+            });
+            byId('nmHotChips').addEventListener('click', function (e) {
+                var chip = e.target.closest('[data-hot]');
+                if (!chip) return;
+                submitSearch(chip.dataset.hot);
+            });
+
+            // 首页入口卡片
+            byId('nmEntryDaily').addEventListener('click', openDaily);
+            byId('nmEntryHeart').addEventListener('click', openHeart);
+            byId('nmEntryFm').addEventListener('click', openFm);
+            byId('nmEntryTop').addEventListener('click', function () { scrollToSec('nmSecTop'); });
+            byId('nmEntryAlbum').addEventListener('click', function () { scrollToSec('nmSecAlbums'); });
+            byId('nmHistRefresh').addEventListener('click', loadHistory);
+            byId('nmHistClear').addEventListener('click', function () {
+                fetch('/api/history/clear', { method: 'POST' }).then(function (r) { return r.json(); }).then(function (res) {
+                    if (res && res.success) { state.history = []; loadHistory(); nmToast('播放历史已清空'); }
+                }).catch(function () { nmToast('清空失败'); });
+            });
+            byId('nmMyRefresh').addEventListener('click', loadMy);
+            byId('nmRecRefresh').addEventListener('click', loadRec);
+            byId('nmTopRefresh').addEventListener('click', loadTop);
+            byId('nmAlbumRefresh').addEventListener('click', loadAlbums);
+            byId('nmMyToggle').addEventListener('click', function () {
+                state.myExpanded = !state.myExpanded;
+                renderMy();
+            });
+
+            // 详情页返回
+            byId('nmColBack').addEventListener('click', function () {
+                var col = state.col;
+                if (!col) { showHome(); return; }
+                if (col.kind === 'album' && col.backArtist) {
+                    var a = col.backArtist;
+                    state.col = a;
+                    showView('col');
+                    renderCol();
+                    return;
+                }
+                if (col.from === 'search' && state.svQ) {
+                    showView('search');
+                    renderSearchResult(state.svType, state.svCache[state.svType + '\u0000' + state.svQ] || [], false);
+                    return;
+                }
+                showHome();
+            });
+
+            // 全局点击委托
+            byId('nmWidget').addEventListener('click', function (e) {
+                // 队列操作：加到末尾 / 下一首播放
+                var qAdd = e.target.closest('[data-queue-add]');
+                if (qAdd) {
+                    e.stopPropagation();
+                    var tAdd = state.trackMap[qAdd.dataset.queueAdd];
+                    if (tAdd) queueAdd([tAdd], 'end');
+                    return;
+                }
+                var qNext = e.target.closest('[data-queue-next]');
+                if (qNext) {
+                    e.stopPropagation();
+                    var tNext = state.trackMap[qNext.dataset.queueNext];
+                    if (tNext) queueAdd([tNext], 'next');
+                    return;
+                }
+                // 曲目播放按钮
+                var playBtn = e.target.closest('[data-play-song]');
+                if (playBtn) {
+                    e.stopPropagation();
+                    var songId = playBtn.dataset.playSong;
+                    var tracks = null;
+                    if (state.view === 'col' && state.col) {
+                        tracks = state.col.tracks || [];
+                    } else if (state.view === 'search' && state.svType === 'song') {
+                        tracks = state.svCache['song\u0000' + state.svQ] || [];
+                    }
+                    if (!tracks) {
+                        var wrap = playBtn.closest('.nm-track-list');
+                        tracks = [];
+                        if (wrap) {
+                            wrap.querySelectorAll('.nm-track').forEach(function (r) {
+                                var id = r.dataset.song;
+                                if (state.trackMap[id]) tracks.push(state.trackMap[id]);
+                            });
+                        }
+                    }
+                    var idx = 0;
+                    tracks.forEach(function (t, i) { if (String(t.id || t.song_id) === String(songId)) idx = i; });
+                    playTracks(tracks, idx);
+                    return;
+                }
+                // 播放全部
+                var playAll = e.target.closest('.nm-playall');
+                if (playAll) {
+                    if (state.view === 'col' && state.col) {
+                        playTracks(state.col.tracks, 0);
+                    } else if (state.view === 'search' && state.svType === 'song') {
+                        playTracks(state.svCache['song\u0000' + state.svQ] || [], 0);
+                    }
+                    return;
+                }
+                // 加载更多
+                if (e.target.closest('#nmSvMore')) { runSearch(state.svType, state.svPage + 1, true); return; }
+                if (e.target.closest('#nmColMore')) { loadMoreArtist(); return; }
+                // 歌单 hover 播放
+                var playPl = e.target.closest('[data-play-pl]');
+                if (playPl) {
+                    e.stopPropagation();
+                    var plId = playPl.dataset.playPl;
+                    nmToast('正在加载歌单...');
+                    jget('/api/netease/playlist/' + encodeURIComponent(plId)).then(function (data) {
+                        if (data.success === false) throw new Error(data.error || '获取失败');
+                        playTracks(data.data || data.tracks || [], 0);
+                    }).catch(function (err) { nmToast('播放失败：' + (err.message || err)); });
+                    return;
+                }
+                // 歌单 hover 加入队列
+                var addPl = e.target.closest('[data-add-pl]');
+                if (addPl) {
+                    e.stopPropagation();
+                    jget('/api/netease/playlist/' + encodeURIComponent(addPl.dataset.addPl)).then(function (data) {
+                        if (data.success === false) throw new Error(data.error || '获取失败');
+                        queueAdd(data.data || data.tracks || [], 'end');
+                    }).catch(function (err) { nmToast('加入队列失败：' + (err.message || err)); });
+                    return;
+                }
+                // 专辑 hover 加入队列
+                var addAlb = e.target.closest('[data-add-alb]');
+                if (addAlb) {
+                    e.stopPropagation();
+                    jget('/api/netease/album/' + encodeURIComponent(addAlb.dataset.addAlb)).then(function (data) {
+                        if (data.success === false) throw new Error(data.error || '获取失败');
+                        queueAdd(data.data || data.tracks || [], 'end');
+                    }).catch(function (err) { nmToast('加入队列失败：' + (err.message || err)); });
+                    return;
+                }
+                // 专辑 hover 播放
+                var playAlb = e.target.closest('[data-play-alb]');
+                if (playAlb) {
+                    e.stopPropagation();
+                    var albId = playAlb.dataset.playAlb;
+                    nmToast('正在加载专辑...');
+                    jget('/api/netease/album/' + encodeURIComponent(albId)).then(function (data) {
+                        if (data.success === false) throw new Error(data.error || '获取失败');
+                        playTracks(data.data || data.tracks || [], 0);
+                    }).catch(function (err) { nmToast('播放失败：' + (err.message || err)); });
+                    return;
+                }
+                // 歌单卡片
+                var plCard = e.target.closest('[data-pl-id]');
+                if (plCard) {
+                    openPlaylist(plCard.dataset.plId, plCard.dataset.plName, plCard.dataset.plCover, 'playlist');
+                    return;
+                }
+                // 榜单卡片
+                var topCard = e.target.closest('[data-top-id]');
+                if (topCard) {
+                    openPlaylist(topCard.dataset.topId, topCard.dataset.topName, topCard.dataset.topCover, 'toplist',
+                        fmtCount(topCard.dataset.topPlay || 0) + ' 次播放');
+                    return;
+                }
+                // 专辑卡片（首页 / 搜索结果 / 歌手页）
+                var albCard = e.target.closest('[data-alb-id], [data-col-alb-id]');
+                if (albCard) {
+                    var aid = albCard.dataset.albId || albCard.dataset.colAlbId;
+                    var aname = albCard.dataset.albName || albCard.dataset.colAlbName;
+                    var acover = albCard.dataset.albCover || albCard.dataset.colAlbCover;
+                    var aartist = albCard.dataset.albArtist || albCard.dataset.colAlbArtist;
+                    openAlbum(aid, aname, acover, aartist);
+                    return;
+                }
+                // 歌手行
+                var artRow = e.target.closest('[data-art-id]');
+                if (artRow) {
+                    openArtist(artRow.dataset.artId, artRow.dataset.artName, artRow.dataset.artPic);
+                    return;
+                }
+            });
+
+            // 播放队列抽屉
+            byId('queueToggleBtn').addEventListener('click', function () {
+                setQueueOpen(!state.queueOpen);
+            });
+            byId('nmQueueClose').addEventListener('click', function () { setQueueOpen(false); });
+            byId('nmQueueClear').addEventListener('click', function () {
+                if (!state.queue.length) return;
+                queueClear();
+                nmToast('已清空播放队列');
+            });
+            byId('nmQueueBody').addEventListener('click', function (e) {
+                var btn;
+                if ((btn = e.target.closest('[data-q-play]'))) { queueJump(parseInt(btn.dataset.qPlay, 10)); return; }
+                if ((btn = e.target.closest('[data-q-up]'))) { var iu = parseInt(btn.dataset.qUp, 10); queueMove(iu, iu - 1); return; }
+                if ((btn = e.target.closest('[data-q-down]'))) { var idn = parseInt(btn.dataset.qDown, 10); queueMove(idn, idn + 1); return; }
+                if ((btn = e.target.closest('[data-q-del]'))) { queueRemove(parseInt(btn.dataset.qDel, 10)); return; }
+                var row = e.target.closest('.nm-qrow');
+                if (row) queueJump(parseInt(row.dataset.qIdx, 10));
+            });
+            document.addEventListener('keydown', function (e) {
+                if (e.key === 'Escape' && state.queueOpen) setQueueOpen(false);
+            });
+            renderQueue();
+            loadQueueFromServer();
+
+            // 本页播放器事件
+            var audio = byId('nmAudio');
+            audio.addEventListener('ended', nextInQueue);
+            audio.addEventListener('play', function () {
+                if (nmActive) nmSyncBottomBar(true);
+            });
+            audio.addEventListener('pause', function () {
+                if (nmActive && !audio.ended) nmSyncBottomBar(false);
+            });
+            audio.addEventListener('timeupdate', function () {
+                if (nmActive) nmSyncBottomBar(!audio.paused && !audio.ended);
+            });
+            audio.addEventListener('loadedmetadata', function () {
+                if (nmActive) nmSyncBottomBar(!audio.paused && !audio.ended);
+            });
+            audio.addEventListener('error', function () {
+                if (audio.src) nmToast('音频加载失败，可能没有版权或链接过期');
+            });
+            // 主播放器开始播放时停掉本页试听，避免两个声音
+            var mainAudio = byId('audio');
+            if (mainAudio) {
+                mainAudio.addEventListener('play', function () {
+                    nmActive = false;
+                    if (audio && !audio.paused) audio.pause();
+                });
+            }
+        });
+    })();
+    </script>
+</body>>
 
 </html>

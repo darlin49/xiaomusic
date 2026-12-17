@@ -1056,25 +1056,27 @@ class JSPluginManager:
         return self._get_api_type() == 2
 
     def get_platforms(self) -> dict[Any, Any]:
-        """获取音乐平台列表"""
+        """获取音乐平台列表（内置网易云音乐始终作为可选音乐源）"""
         try:
             self._invalidate_config_cache()
             api_type = self._get_api_type()
             config_data = self._get_config_data()
+            platforms = {}
             if config_data:
                 if api_type == 2:
                     lx_server_info = config_data.get("lx_server_info", {})
-                    platforms = lx_server_info.get("platforms", {})
+                    platforms = lx_server_info.get("platforms", {}) or {}
                 else:
                     music_free_info = config_data.get("music_free_info", {})
                     enabled_plugins = music_free_info.get("enabled_plugins", [])
                     platforms = {plugin: plugin for plugin in enabled_plugins}
-                return platforms
-            else:
-                return {}
+            if not isinstance(platforms, dict):
+                platforms = {}
+            # 内置网易云音源放在最前面，前端默认优先选它
+            return {"netease": "网易云音乐", **platforms}
         except Exception as e:
             self.log.error(f"Failed to read platforms from config: {e}")
-            return {}
+            return {"netease": "网易云音乐"}
 
     def get_enabled_plugins(self) -> list[str]:
         """获取启用的插件列表"""
@@ -1331,6 +1333,10 @@ class JSPluginManager:
 
         raw_data = result["data"]
         self.log.info(f"LX Server接口 - {source} 返回原始Json: {raw_data}")
+
+        # 兼容 LX Server v2.2+ 的响应格式 {"list": [...], "total": ...} 以及旧版的纯数组格式
+        if isinstance(raw_data, dict) and isinstance(raw_data.get("list"), list):
+            raw_data = raw_data["list"]
 
         if not isinstance(raw_data, list):
             return {
