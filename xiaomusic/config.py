@@ -4,6 +4,8 @@ import argparse
 import base64
 import json
 import os
+import shutil
+import socket
 from dataclasses import asdict, dataclass, field
 from typing import get_type_hints
 
@@ -330,17 +332,66 @@ class Config:
                 print(f"Error converting {k}:{v} to {expected_type}: {e}")
         return None
 
+    @staticmethod
+    def _detect_local_ip() -> str:
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.connect(("8.8.8.8", 80))
+                return s.getsockname()[0]
+        except OSError:
+            try:
+                return socket.gethostbyname(socket.gethostname())
+            except OSError:
+                return "127.0.0.1"
+
+    @classmethod
+    def write_default_config_file(cls, config_path: str) -> None:
+        os.makedirs(os.path.dirname(os.path.abspath(config_path)), exist_ok=True)
+        cfg = cls()
+        port = int(os.getenv("XIAOMUSIC_PORT", "8090"))
+        cfg.port = port
+        if not os.getenv("XIAOMUSIC_PUBLIC_PORT"):
+            cfg.public_port = port
+        if not os.getenv("XIAOMUSIC_HOSTNAME"):
+            cfg.hostname = f"http://{cls._detect_local_ip()}"
+        if not os.getenv("XIAOMUSIC_FFMPEG_LOCATION"):
+            ffmpeg = shutil.which("ffmpeg" if os.name == "nt" else "ffmpeg")
+            if ffmpeg:
+                cfg.ffmpeg_location = os.path.dirname(ffmpeg)
+        with open(config_path, "w", encoding="utf-8") as f:
+            json.dump(asdict(cfg), f, ensure_ascii=False, indent=2)
+
     @classmethod
     def read_from_file(cls, config_path: str) -> dict:
-        result = {}
-        with open(config_path, "rb") as f:
-            data = json.load(f)
-            type_hints = get_type_hints(cls)
+        os.makedirs(os.path.dirname(os.path.abspath(config_path)), exist_ok=True)
+        if not os.path.exists(config_path):
+            cls.write_default_config_file(config_path)
+            print(f"未找到配置文件，已生成默认配置: {config_path}", flush=True)
 
-            for k, v in data.items():
-                converted_value = cls.convert_value(k, v, type_hints)
-                if converted_value is not None:
-                    result[k] = converted_value
+        try:
+            with open(config_path, "rb") as f:
+                raw = f.read().strip()
+            if not raw:
+                raise ValueError("empty config file")
+            data = json.loads(raw)
+            if not isinstance(data, dict):
+                raise ValueError("config root must be a JSON object")
+        except (OSError, ValueError, UnicodeDecodeError) as e:
+            try:
+                shutil.copy2(config_path, f"{config_path}.invalid")
+            except OSError:
+                pass
+            cls.write_default_config_file(config_path)
+            print(f"配置文件为空或无效，已重建默认配置: {config_path} ({e})", flush=True)
+            with open(config_path, "rb") as f:
+                data = json.load(f)
+
+        result = {}
+        type_hints = get_type_hints(cls)
+        for k, v in data.items():
+            converted_value = cls.convert_value(k, v, type_hints)
+            if converted_value is not None:
+                result[k] = converted_value
         return result
 
     def update_config(self, data):
