@@ -9,8 +9,8 @@
     <link rel="preload" href="./materialicons.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="./materialiconsoutlined.woff2" as="font" type="font/woff2" crossorigin>
     <script src="./jquery-3.7.1.min.js?version=1780982533"></script>
-    <script src="./setting.js?version=1780982533"></script>
-    <link rel="stylesheet" type="text/css" href="./setting.css?version=1780982533" />
+    <script src="./setting.js?version=202612180700"></script>
+    <link rel="stylesheet" type="text/css" href="./setting.css?version=202612180700" />
 
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-Z09NC1K7ZW"></script>
     <script>
@@ -48,6 +48,8 @@
             <div class="card-content">
                 <label for="mi_did">*勾选设备(至少勾选1个):</label>
                 <button class="option-inline mini-button" id="update-devices">获取设备列表(没自动更新时使用)</button>
+                <button class="option-inline mini-button" id="refresh-netease-account-top" type="button">获取网易云账号</button>
+                <p id="netease-account-top-status" class="setting-hint" style="margin-top: 8px;">点击“获取网易云账号”查看当前登录状态</p>
                 <div id="mi_did" class="device-selection"></div>
             </div>
         </div>
@@ -70,7 +72,12 @@
                     <button class="auth-tab-button" data-tab="qrcode" role="tab" aria-selected="false"
                         aria-controls="tab-qrcode">
                         <span class="material-icons" aria-hidden="true">qr_code_2</span>
-                        <span>二维码登录</span>
+                        <span>小米二维码登录</span>
+                    </button>
+                    <button class="auth-tab-button" data-tab="netease-qrcode" role="tab" aria-selected="false"
+                        aria-controls="tab-netease-qrcode">
+                        <span class="material-icons" aria-hidden="true">music_note</span>
+                        <span>网易云二维码登录</span>
                     </button>
                 </div>
 
@@ -102,17 +109,84 @@
                             </div>
                         </div>
                     </div>
-                    <!-- 二维码登录面板 -->
+                    <!-- 小米二维码登录面板 -->
                     <div class="auth-tab-content" id="tab-qrcode" role="tabpanel" aria-labelledby="qrcode-tab">
                         <div class="rows">
                             <div class="form-item">
-                                <label>*扫码登录:</label>
+                                <label>*小米扫码登录:</label>
                                 <!-- 显示二维码的容器：点击按钮后再显示 -->
                                 <div id="qrcode-container">
                                     <img id="qrcode-image" src="" alt="二维码" class="qrcode-image-hidden" />
                                     <p id="qrcode-status">点击下方按钮获取登录二维码</p>
                                 </div>
                                 <button id="refresh-qrcode">获取二维码</button>
+                            </div>
+                        </div>
+                    </div>
+                    <!-- 网易云二维码登录面板 -->
+                    <div class="auth-tab-content" id="tab-netease-qrcode" role="tabpanel" aria-labelledby="netease-qrcode-tab">
+                        <div class="rows">
+                            <div class="form-item">
+                                <label>当前网易云账号：</label>
+                                <p id="netease-account-status">正在检查登录状态...</p>
+                                <button id="netease-logout" type="button" style="margin-bottom: 12px;">退出网易云登录</button>
+                            </div>
+                            <div class="form-item">
+                                <label>*网易云扫码登录（使用网易云音乐 App 扫码）:</label>
+                                <div id="netease-qrcode-container">
+                                    <img id="netease-qrcode-image" src="" alt="网易云登录二维码" class="qrcode-image-hidden" />
+                                    <p id="netease-qrcode-status">点击下方按钮获取网易云登录二维码或授权链接</p>
+                                </div>
+                                <div id="netease-qrcode-link-wrap" style="display: none; margin-top: 10px;">
+                                    <p class="setting-hint">也可以直接打开下面的授权链接（在已登录网易云的浏览器中打开并确认）：</p>
+                                    <p style="word-break: break-all;"><a id="netease-qrcode-link" href="#" target="_blank" rel="noopener"></a></p>
+                                    <button id="copy-netease-qrcode-link" type="button">复制授权链接</button>
+                                </div>
+                                <button id="refresh-netease-qrcode" type="button">获取网易云二维码</button>
+                            </div>
+                            <div class="form-item">
+                                <label for="netease-cookie-input">或粘贴网易云 Cookie 登录：</label>
+                                <input id="netease-cookie-input" type="text" placeholder="粘贴包含 MUSIC_U 的网易云 Cookie" />
+                                <button id="netease-cookie-login" type="button">Cookie 登录</button>
+                            </div>
+                            <div class="form-item">
+                                <label>网易云播放设置（保存后立即生效）：</label>
+                                <div class="rows">
+                                    <div class="form-item">
+                                        <label for="netease-quality">音质级别：</label>
+                                        <select id="netease-quality">
+                                            <option value="exhigh">极高 (320kbps - exhigh)</option>
+                                            <option value="higher">较高 (192kbps - higher)</option>
+                                            <option value="standard">标准 (128kbps - standard)</option>
+                                            <option value="lossless">无损 (FLAC - lossless)</option>
+                                            <option value="hires">Hi-Res (hires)</option>
+                                            <option value="sky">高清环绕声 (sky)</option>
+                                            <option value="jyeffect">沉浸环绕声 (jyeffect)</option>
+                                            <option value="jymaster">超清母带 (jymaster)</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-item">
+                                        <label for="netease-identity">客户端身份：</label>
+                                        <select id="netease-identity">
+                                            <option value="pc-client">PC 桌面客户端 (pc-client) - 推荐</option>
+                                            <option value="android">安卓客户端 (android)</option>
+                                            <option value="ios">iOS 客户端 (ios)</option>
+                                            <option value="web">网页端 (web) - VIP 曲可能无法播放</option>
+                                        </select>
+                                        <p class="setting-hint">取直链时声明的客户端身份。客户端身份才按账号畅听权益结算 VIP 曲；网页端通常只给试听片段。</p>
+                                    </div>
+                                </div>
+                                <button id="save-netease-config" type="button">保存网易云播放设置</button>
+                                <p id="netease-config-status" class="setting-hint"></p>
+                            </div>
+                            <div class="form-item">
+                                <label>免费听权益：</label>
+                                <button id="load-netease-rights" type="button">查询免费听权益</button>
+                                <p id="netease-rights-status" class="setting-hint"></p>
+                            </div>
+                            <div class="form-item">
+                                <label>登录后可直接在“在线搜索”的音乐源里选择：</label>
+                                <a href="/static/onlineSearch/index.html" target="_blank" class="mini-button">打开在线搜索</a>
                             </div>
                         </div>
                     </div>
@@ -485,7 +559,7 @@
                         </select>
 
                         <label for="pull_ask_sec">获取对话记录间隔(秒):</label>
-                        <input id="pull_ask_sec" type="number" value="1" />
+                        <input id="pull_ask_sec" type="number" step="0.1" min="0.2" value="1" />
 
                         <label for="get_ask_by_mina">特殊型号获取对话记录:</label>
                         <select id="get_ask_by_mina">
@@ -557,6 +631,18 @@
                     </div>
                     </div>
                 </div>
+            </div>
+        </div>
+
+        <div class="setting-card setting-panel" id="voice-log-panel">
+            <h3 class="card-title">小爱 / AI / 网易云 / 推流日志</h3>
+            <div class="card-content">
+                <div class="voice-log-toolbar">
+                    <button id="voice-log-refresh" type="button">刷新</button>
+                    <button id="voice-log-pause" type="button">暂停自动刷新</button>
+                    <span id="voice-log-status" class="setting-hint">正在加载...</span>
+                </div>
+                <pre id="voice-log-content" class="voice-log-content">加载中...</pre>
             </div>
         </div>
     </div>

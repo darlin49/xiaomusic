@@ -174,3 +174,19 @@ node_modules
 reference/
 .aone_copilot/
 .idea/
+
+# Local runtime / secrets
+config.json
+config.json.bak*
+conf/
+music/
+ffmpeg/
+.venv/
+.pdm-build/
+*.log
+*.log.txt*
+run_*.log
+backup-*/
+backup-reset-*/
+tools/*.csv
+.mi.token

@@ -10,19 +10,10 @@ import aiohttp
 
 log = logging.getLogger(__package__)
 
-# 简化的音乐分析提示，专注于快速提取
+# 简化提示词，让 AI 自行理解歌手别称并输出网易云可搜索的正式名称
 MUSIC_ANALYSIS_PROMPT = """
-你是一个音乐播放口令分析师，专门负责从用户指令中提取歌曲名和歌手名信息。
-
-任务要求：
-1. 识别用户指令中的歌曲名和歌手名
-2. 按照JSON格式返回结果：{"name": "歌曲名", "artist": "歌手名"}
-3. 如果只识别到歌曲名，返回：{"name": "歌曲名", "artist": ""}
-4. 如果只识别到歌手名，返回：{"name": "", "artist": "歌手名"}
-5. 如果识别出多个歌名名，返回：{"name": "", "artist": "歌手名1,歌手名2"}
-6. 如果都没有识别到，返回：{}
-7. 不要添加任何额外解释或文字，只返回JSON格式结果
-8. 特别要注意一些歌曲名称中包含'的'字的歌，不要识别错误了。如用户指令：你的答案，应返回：{"name": "你的答案", "artist": ""}
+你是音乐播放口令解析器，解析结果将直接用于网易云音乐搜索。
+请从用户指令中识别歌名和歌手，自行理解歌手的常见外号、简称、中英文拼写差异并转换成正式名称；只给歌名但能确定原唱时自动补全原唱歌手；歌名里的“的”不要拆错（如“你的答案”是歌名）；不确定的字段留空，不要编造，只输出 JSON：{"name": "歌曲名", "artist": "歌手名"}，不要任何解释或 Markdown。
 """
 
 
@@ -184,9 +175,93 @@ async def analyze_music_command(
                         f"API call failed with status {response.status}: {await response.text()}"
                     )
     except (asyncio.TimeoutError, json.JSONDecodeError, Exception) as e:
-        log.debug(f"Music command analysis failed: {e}")
+        log.warning("Music command analysis failed: %s", e)
 
     return {}
+
+
+async def test_music_command(
+    command: str,
+    base_url: str,
+    api_key: str,
+    model: str,
+    temperature: float = 0.1,
+    timeout: int = 20,
+) -> dict[str, Any]:
+    """调试用：调用 AI 分析音乐口令，并返回原始内容、解析结果和耗时。"""
+    import time
+
+    started = time.monotonic()
+    result: dict[str, Any] = {
+        "success": False,
+        "command": command,
+        "request": {
+            "url": f"{base_url.rstrip('/')}/chat/completions",
+            "model": model,
+            "temperature": temperature,
+            "max_tokens": 100,
+        },
+        "http_status": None,
+        "raw_content": None,
+        "parsed": {},
+        "usage": None,
+        "finish_reason": None,
+        "error": None,
+        "elapsed_ms": None,
+    }
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+    }
+    data = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": MUSIC_ANALYSIS_PROMPT},
+            {"role": "user", "content": f"用户指令：{command}"},
+        ],
+        "temperature": temperature,
+        "max_tokens": 100,
+    }
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.post(
+                result["request"]["url"],
+                headers=headers,
+                json=data,
+                timeout=aiohttp.ClientTimeout(total=timeout),
+            ) as response:
+                result["http_status"] = response.status
+                text = await response.text()
+                if response.status != 200:
+                    result["error"] = f"HTTP {response.status}: {text[:1000]}"
+                    return result
+                payload = json.loads(text)
+                choice = (payload.get("choices") or [{}])[0]
+                content = (choice.get("message") or {}).get("content") or ""
+                result["raw_content"] = content
+                result["finish_reason"] = choice.get("finish_reason")
+                result["usage"] = payload.get("usage")
+                start = content.find("{")
+                end = content.rfind("}") + 1
+                if start != -1 and end != 0:
+                    try:
+                        parsed = json.loads(content[start:end])
+                        result["parsed"] = {
+                            "name": parsed.get("name", ""),
+                            "artist": parsed.get("artist", ""),
+                        }
+                    except json.JSONDecodeError as e:
+                        result["error"] = f"JSON 解析失败: {e}"
+                else:
+                    result["error"] = "模型返回中没有找到 JSON"
+                result["success"] = True
+    except asyncio.TimeoutError:
+        result["error"] = f"请求超时（{timeout} 秒）"
+    except Exception as e:
+        result["error"] = str(e)
+    finally:
+        result["elapsed_ms"] = round((time.monotonic() - started) * 1000, 1)
+    return result
 
 
 def format_openai_messages(conversation_history: list[str]) -> list[dict[str, str]]:

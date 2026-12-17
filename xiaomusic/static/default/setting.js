@@ -67,6 +67,614 @@ function fetchQRCode() {
     });
 }
 
+// ============ 网易云二维码登录 ============
+let neteaseQrCountdownTimer = null;
+let neteaseQrPollTimer = null;
+let neteaseQrExpireAt = 0;
+let neteaseQrUrl = "";
+
+function stopNeteaseQrTimers() {
+  if (neteaseQrCountdownTimer) {
+    clearInterval(neteaseQrCountdownTimer);
+    neteaseQrCountdownTimer = null;
+  }
+  if (neteaseQrPollTimer) {
+    clearInterval(neteaseQrPollTimer);
+    neteaseQrPollTimer = null;
+  }
+}
+
+function escapeHtml(text) {
+  return String(text || "").replace(/[&<>"']/g, function (ch) {
+    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch];
+  });
+}
+
+function loadNeteaseAccount() {
+  const $status = $("#netease-account-status");
+  if (!$status.length) return;
+  $status.text("正在检查登录状态...");
+  $.ajax({
+    url: "/api/netease/status",
+    type: "GET",
+    timeout: 8000,
+    cache: false,
+  })
+    .done(function (data) {
+      if (data && data.logged_in && data.account) {
+        const nickname = escapeHtml(data.account.nickname || "网易云用户");
+        $status.html("已登录：<strong>" + nickname + "</strong>（正在使用本机保存的网易云 Cookie）");
+      } else if (data && data.expired) {
+        $status.text("登录已过期，请重新扫码登录");
+      } else {
+        $status.text("未登录，请扫码登录网易云");
+      }
+    })
+    .fail(function () {
+      $status.text("获取网易云登录状态失败");
+    });
+}
+
+function loadTopNeteaseAccount(showLoading) {
+  const $status = $("#netease-account-top-status");
+  if (!$status.length) return;
+  if (showLoading) $status.text("正在获取网易云账号...");
+  $.ajax({
+    url: "/api/netease/status",
+    type: "GET",
+    timeout: 8000,
+    cache: false,
+  })
+    .done(function (data) {
+      if (data && data.logged_in && data.account) {
+        const nickname = escapeHtml(data.account.nickname || "网易云用户");
+        const uid = data.account.userId ? "（UID " + escapeHtml(String(data.account.userId)) + "）" : "";
+        $status.html("已登录：<strong>" + nickname + "</strong>" + uid);
+      } else if (data && data.expired) {
+        $status.text("网易云登录已过期，请重新扫码登录");
+      } else {
+        $status.text("未登录网易云，请在下方“网易云二维码登录”中扫码");
+      }
+    })
+    .fail(function () {
+      $status.text("获取网易云账号失败");
+    });
+}
+
+let voiceLogTimer = null;
+let voiceLogPaused = false;
+
+function humanizeVoiceLogs(lines) {
+  const out = [];
+  let lastPlayName = "";
+  let lastStreamKey = "";
+  let lastNeteaseKey = "";
+  const decode = (s) => {
+    try {
+      return decodeURIComponent(s);
+    } catch (e) {
+      return s;
+    }
+  };
+  const getTime = (line) => {
+    const m = line.match(/^\[\d{4}-\d{2}-\d{2} (\d{2}:\d{2}:\d{2})\]/);
+    return m ? m[1] : "";
+  };
+  const getMsg = (line) => {
+    const m = line.match(
+      /^\[[^\]]+\]\s*\[[^\]]+\]\s*\[[^\]]+\]\s*[^\s:]*(?::\d+)?:\s*(.*)$/
+    );
+    return m ? m[1] : line;
+  };
+  const add = (line, tag, text) => {
+    out.push(`[${getTime(line)}] ${tag} ${text}`);
+  };
+  const prettyName = (name) =>
+    String(name || "")
+      .replace(/^[0-9a-fA-F]{8}_/, "")
+      .replace(/\s_\s/g, " / ");
+
+  for (const line of lines) {
+    if (/GET \/api\/voice-logs/.test(line)) continue;
+
+    const stream = line.match(
+      /"GET (\/music\/[^ ]+|\/proxy\/music\?[^ ]+|\/api\/proxy\/[^ ]*) HTTP\/1\.1" (\d+)/
+    );
+    if (stream) {
+      const path = stream[1];
+      if (path.indexOf("/api/proxy/") === 0) continue;
+      if (path === lastStreamKey) continue;
+      lastStreamKey = path;
+      if (path.indexOf("/proxy/music") === 0) {
+        add(line, "【音箱】", "开始拉取网易云代理音频流");
+      } else if (path.indexOf("/music/tmp/") === 0) {
+        add(line, "【音箱】", "开始拉取语音提示音");
+      } else {
+        add(
+          line,
+          "【音箱】",
+          "开始拉取音频：" + decode(path).replace(/^\/music\//, "")
+        );
+      }
+      continue;
+    }
+
+    const msg = getMsg(line);
+    let m;
+    if ((m = msg.match(/收到消息:(.*?) 控制面板:/))) {
+      lastNeteaseKey = "";
+      lastStreamKey = "";
+      lastPlayName = "";
+      add(line, "【小爱】", `听到用户说：${m[1]}`);
+      continue;
+    }
+    if ((m = msg.match(/小爱对话记录 query:(.*?) answer:(.*?) did:/))) {
+      const answer = (m[2] || "").trim();
+      if (answer) add(line, "【小爱】", `小爱原回答：${answer}`);
+      continue;
+    }
+    if ((m = msg.match(/匹配到指令\. opkey:(.*?) opvalue:(.*?) oparg:(.*)/))) {
+      add(
+        line,
+        "【指令】",
+        `匹配到“${m[1].trim()}”指令，内容：${m[3].trim() || "（无参数）"}`
+      );
+      continue;
+    }
+    if (msg.indexOf("未匹配到指令") >= 0) {
+      add(line, "【指令】", "不是点歌指令，交给小爱自己回答");
+      continue;
+    }
+    if (msg.indexOf("播放类指令: 先搜索/准备歌曲") >= 0) {
+      add(line, "【流程】", "先搜索并准备歌曲，准备好后再打断小爱");
+      continue;
+    }
+    if ((m = msg.match(/AI提取开始: keyword=(.*?) model=(.*)/))) {
+      add(line, "【AI】", `调用 AI 解析：“${m[1]}”（模型：${m[2]}）`);
+      continue;
+    }
+    if ((m = msg.match(/AI提取耗时:\s*([\d.]+) ms/))) {
+      add(line, "【AI】", `AI 返回耗时：${m[1]} ms`);
+      continue;
+    }
+    if ((m = msg.match(/AI提取到的信息:\s*(.*)/))) {
+      add(line, "【AI】", `AI 解析结果：${m[1]}`);
+      continue;
+    }
+    if (msg.indexOf("AI提取无结果") >= 0) {
+      add(line, "【AI】", "AI 没有解析出结果，回退传统解析");
+      continue;
+    }
+    if (/AI提取报错|Music command analysis failed|API call failed|Error calling API/.test(msg)) {
+      add(line, "【AI】", `AI 调用失败：${msg}`);
+      continue;
+    }
+    if ((m = msg.match(/小爱原生解析: (.*)/))) {
+      add(line, "【小爱】", `小爱原生识别到歌曲：${m[1]}`);
+      continue;
+    }
+    if ((m = msg.match(/AI与小爱比对: (.*)/))) {
+      add(line, "【AI比对】", m[1]);
+      continue;
+    }
+    if ((m = msg.match(/以AI为主采用搜索词: (.*)/))) {
+      add(line, "【AI】", `以 AI 为主，采用 AI 搜索词：“${m[1]}”`);
+      continue;
+    }
+    if ((m = msg.match(/AI无结果，回退原始口令搜索: (.*)/))) {
+      add(line, "【AI】", `AI 没解析出结果，回退原始口令：“${m[1]}”`);
+      continue;
+    }
+    if ((m = msg.match(/采用AI解析结果作为搜索词: (.*)/))) {
+      add(line, "【网易云】", `采用 AI 解析结果搜索：“${m[1]}”`);
+      continue;
+    }
+    if ((m = msg.match(/AI无结果，采用小爱原生解析搜索词: (.*)/))) {
+      add(line, "【网易云】", `AI 无结果，采用小爱原生解析搜索：“${m[1]}”`);
+      continue;
+    }
+    if ((m = msg.match(/AI测试: (.*)/))) {
+      add(line, "【AI】", `AI 测试：${m[1]}`);
+      continue;
+    }
+    if (
+      (m = msg.match(
+        /网易云语音点歌解析: 歌手【(.*?)】\((\d+)\) 最热门歌曲 -> (.*?) \(id=(\d+)\)/
+      ))
+    ) {
+      const key = `artist:${m[1]}:${m[4]}`;
+      if (key !== lastNeteaseKey) {
+        lastNeteaseKey = key;
+        add(line, "【网易云】", `调用网易云搜索歌手：“${m[1]}”`);
+        add(line, "【网易云】", `搜索结果：热门歌曲《${m[3]}》（ID: ${m[4]}）`);
+      }
+      continue;
+    }
+    if (
+      (m = msg.match(
+        /网易云语音点歌解析: 关键词【(.*?)】 -> (.*?) \(id=(.*?)\)/
+      ))
+    ) {
+      const key = `kw:${m[1]}:${m[3]}`;
+      if (key !== lastNeteaseKey) {
+        lastNeteaseKey = key;
+        add(line, "【网易云】", `调用网易云搜索：“${m[1]}”`);
+        add(line, "【网易云】", `搜索结果：《${m[2]}》（ID: ${m[3]}）`);
+      }
+      continue;
+    }
+    if ((m = msg.match(/网易云优先命中: (.*?) \((\d+)\)，播放名: (.*)/))) {
+      lastPlayName = prettyName(m[3] || m[1]);
+      add(line, "【网易云】", `确定播放版本：${m[1]}，播放名：${lastPlayName}`);
+      continue;
+    }
+    if (msg.indexOf("周杰伦本地优先命中") >= 0) {
+      add(line, "【本地】", `周杰伦歌曲优先使用本地文件：${msg.replace(/^.*?query=/, "")}`);
+      continue;
+    }
+    if ((m = msg.match(/网易云未匹配到歌曲，回退本地搜索: query=(.*)/))) {
+      add(line, "【网易云】", `没有搜到“${m[1]}”，改为搜索本地`);
+      continue;
+    }
+    if ((m = msg.match(/网易云未匹配到歌曲，回退默认搜索源: (.*)/))) {
+      add(line, "【网易云】", `没有搜到“${m[1]}”，回退默认下载源`);
+      continue;
+    }
+    if (msg.indexOf("网易云未登录") >= 0) {
+      add(line, "【网易云】", "未登录网易云，回退默认下载源");
+      continue;
+    }
+    if (/网易云歌手热歌解析失败|网易云歌曲搜索失败|网易云音频下载失败|网易云语音点歌下载异常|网易云取流失败/.test(msg)) {
+      add(line, "【网易云】", `出错了：${msg}`);
+      continue;
+    }
+    if (msg.indexOf("过滤不匹配的本地候选") >= 0) {
+      add(line, "【本地】", "过滤掉不匹配的旧本地缓存文件");
+      continue;
+    }
+    if ((m = msg.match(/多个本地候选指向同一首，自动选择并直接播放: (.*?) \(候选/))) {
+      add(line, "【本地】", `发现多个重复本地条目，自动选择：${m[1]}`);
+      continue;
+    }
+    if ((m = msg.match(/play_internal\. 搜索关键词:(.*?) 匹配数量:(\d+)/))) {
+      if (!lastPlayName) lastPlayName = prettyName(m[1]);
+      if (m[2] === "0") {
+        add(line, "【本地】", `本地没有现成文件，准备下载：“${m[1]}”`);
+      } else {
+        add(line, "【本地】", `本地匹配到 ${m[2]} 个候选：${m[1]}`);
+      }
+      continue;
+    }
+    if ((m = msg.match(/正在下载中 (.*?) (.*)/))) {
+      add(line, "【下载】", `开始下载：${m[1]}`);
+      continue;
+    }
+    if ((m = msg.match(/复用已解析的网易云结果，不再重复搜索: (.*)/))) {
+      add(line, "【下载】", `直接复用已解析结果下载，不再重复搜索：${m[1]}`);
+      continue;
+    }
+    if ((m = msg.match(/网易云语音点歌下载完成: (.*?) -> (.*?) \((.*?)\)/))) {
+      add(line, "【下载】", `网易云下载完成：《${m[2]}》，文件：${m[3]}`);
+      continue;
+    }
+    if (/download cmd/.test(msg)) {
+      add(line, "【下载】", `开始执行下载：${msg.replace(/^.*download cmd[:：]?\s*/, "")}`);
+      continue;
+    }
+    if (msg.indexOf("force_stop_xiaoai player_pause") >= 0) continue;
+    if (msg.indexOf("force_stop_xiaoai player_stop") >= 0) {
+      add(line, "【截断】", "暂停小爱原生回答/播放，准备切歌");
+      continue;
+    }
+    if ((m = msg.match(/cur_music (.*)/))) {
+      lastPlayName = m[1];
+      continue;
+    }
+    if ((m = msg.match(/发送指令给小爱，开始播放: (.*)/))) {
+      lastStreamKey = "";
+      const link = m[1].trim();
+      let playTitle = lastPlayName;
+      if (!playTitle) {
+        let base = decode(link).split("/").pop().split("?")[0];
+        base = base.replace(/\.(mp3|flac|m4a|wav)$/i, "");
+        playTitle = prettyName(base) || "当前歌曲";
+      }
+      add(line, "【播放】", `播放歌曲：${playTitle}`);
+      add(line, "【播放】", `播放链接：${link}`);
+      continue;
+    }
+    if ((m = msg.match(/【(.*?)】已经开始播放了/))) {
+      add(line, "【播放】", `已开始播放：《${prettyName(lastPlayName || m[1])}》`);
+      continue;
+    }
+    if ((m = msg.match(/获取音乐时长耗时: (.*?) 秒/))) {
+      add(line, "【播放】", `读取歌曲时长耗时：${m[1]} 秒`);
+      continue;
+    }
+    if (msg.indexOf("开始播放下一首") >= 0) {
+      add(line, "【播放】", "开始切到下一首");
+      continue;
+    }
+    if (/播放失败|探路超时|资源无效|自动跳过|播放指令发送失败/.test(msg)) {
+      add(line, "【异常】", msg);
+      continue;
+    }
+    if ((m = msg.match(/搜索关键字(.*)/))) {
+      add(line, "【搜索】", `搜索关键词：${m[1].replace(/^[:：\s]+/, "")}`);
+      continue;
+    }
+  }
+  return out;
+}
+
+function loadVoiceLogs(showStatus) {
+  const $content = $("#voice-log-content");
+  const $status = $("#voice-log-status");
+  if (!$content.length) return;
+  $.ajax({
+    url: "/api/voice-logs",
+    type: "GET",
+    data: { limit: 300 },
+    timeout: 8000,
+    cache: false,
+  })
+    .done(function (data) {
+      if (!data || !data.success) {
+        $status.text("日志加载失败：" + ((data && data.error) || "未知错误"));
+        return;
+      }
+      const lines = data.lines || [];
+      const readable = humanizeVoiceLogs(lines);
+      const text = readable.length
+        ? readable.join("\n")
+        : "暂无小爱对话 / AI 解析 / 推流日志";
+      const el = $content.get(0);
+      const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 50;
+      $content.text(text);
+      if (nearBottom || showStatus) el.scrollTop = el.scrollHeight;
+      $status.text(
+        "更新于 " + (data.updated_at || "") + " · 共 " + readable.length + " 步"
+      );
+    })
+    .fail(function () {
+      $status.text("日志加载失败");
+    });
+}
+
+function startVoiceLogTimer() {
+  if (voiceLogTimer) clearInterval(voiceLogTimer);
+  voiceLogTimer = setInterval(function () {
+    if (!voiceLogPaused) loadVoiceLogs(false);
+  }, 2000);
+}
+
+function fetchNeteaseQRCode() {
+  const $image = $("#netease-qrcode-image");
+  const $status = $("#netease-qrcode-status");
+  const $btn = $("#refresh-netease-qrcode");
+  const $linkWrap = $("#netease-qrcode-link-wrap");
+  const $link = $("#netease-qrcode-link");
+  if (!$image.length || !$status.length) return;
+
+  stopNeteaseQrTimers();
+  neteaseQrUrl = "";
+  $image.attr("src", "").addClass("qrcode-image-hidden");
+  $linkWrap.hide();
+  $link.attr("href", "#").text("");
+  $status.data("scanned", false).text("正在生成网易云登录二维码...");
+  $btn.text("刷新网易云二维码").prop("disabled", true);
+
+  $.get("/api/netease/qrcode/create")
+    .done(function (data) {
+      $btn.prop("disabled", false);
+      if (!data || !data.success) {
+        $status.text((data && data.message) || "网易云二维码生成失败，请稍后重试");
+        return;
+      }
+      const unikey = data.unikey;
+      const expireSeconds = Number(data.expire_seconds) || 240;
+      neteaseQrExpireAt = Date.now() + expireSeconds * 1000;
+      neteaseQrUrl = data.qr_url || "";
+      $image.attr("src", data.qr_image || "").removeClass("qrcode-image-hidden");
+      if (neteaseQrUrl) {
+        $link.attr("href", neteaseQrUrl).text(neteaseQrUrl);
+        $linkWrap.show();
+      } else {
+        $linkWrap.hide();
+      }
+      $status.text("请使用网易云音乐 App 扫码，或打开/复制下方授权链接确认，二维码将在 " + expireSeconds + " 秒后过期");
+
+      neteaseQrCountdownTimer = setInterval(function () {
+        const remain = Math.max(0, Math.floor((neteaseQrExpireAt - Date.now()) / 1000));
+        if (remain <= 0) {
+          stopNeteaseQrTimers();
+          $image.addClass("qrcode-image-hidden");
+          $linkWrap.hide();
+          $status.text("网易云二维码已过期，请点击“刷新网易云二维码”重新获取");
+          return;
+        }
+        if (remain > 1 && !$status.data("scanned")) {
+          $status.text("请使用网易云音乐 App 扫码，或打开/复制授权链接确认，剩余 " + remain + " 秒");
+        }
+      }, 1000);
+
+      neteaseQrPollTimer = setInterval(function () {
+        if (Date.now() > neteaseQrExpireAt) {
+          stopNeteaseQrTimers();
+          return;
+        }
+        $.get("/api/netease/qrcode/check", { unikey: unikey })
+          .done(function (res) {
+            if (!res) return;
+            if (!res.success) {
+              $status.text(res.message || "检查扫码状态失败");
+              return;
+            }
+            const code = Number(res.code);
+            if (code === 800) {
+              stopNeteaseQrTimers();
+              $image.addClass("qrcode-image-hidden");
+              $linkWrap.hide();
+              $status.text("二维码已过期，请点击“刷新网易云二维码”重新获取");
+            } else if (code === 801) {
+              $status.data("scanned", false).text("等待扫码或打开授权链接确认...");
+            } else if (code === 802) {
+              $status.data("scanned", true).text("已扫码，请在网易云音乐 App 中确认登录");
+            } else if (code === 803) {
+              stopNeteaseQrTimers();
+              $image.addClass("qrcode-image-hidden");
+              $linkWrap.hide();
+              if (res.logged_in) {
+                const name = res.account && res.account.nickname ? "：" + escapeHtml(res.account.nickname) : "";
+                $status.text("网易云登录成功" + name);
+                loadNeteaseAccount();
+              } else {
+                $status.text(res.message || "网易云登录未完成");
+              }
+            }
+          });
+      }, 2000);
+    })
+    .fail(function () {
+      $btn.prop("disabled", false);
+      $status.text("网络错误，无法获取网易云二维码");
+    });
+}
+
+function logoutNetease() {
+  const $status = $("#netease-qrcode-status");
+  $.ajax({
+    url: "/api/netease/logout",
+    type: "POST",
+  })
+    .done(function (data) {
+      stopNeteaseQrTimers();
+      neteaseQrUrl = "";
+      $("#netease-qrcode-image").attr("src", "").addClass("qrcode-image-hidden");
+      $("#netease-qrcode-link-wrap").hide();
+      $("#netease-qrcode-link").attr("href", "#").text("");
+      $status.text("已退出网易云登录");
+      loadNeteaseAccount();
+    })
+    .fail(function () {
+      $status.text("退出网易云登录失败");
+    });
+}
+
+function loadNeteaseConfig() {
+  const $quality = $("#netease-quality");
+  const $identity = $("#netease-identity");
+  if (!$quality.length || !$identity.length) return;
+  $.ajax({
+    url: "/api/netease/config",
+    type: "GET",
+    timeout: 8000,
+    cache: false,
+  }).done(function (data) {
+    if (!data || !data.success) return;
+    if (data.quality) $quality.val(data.quality);
+    if (data.identity) $identity.val(data.identity);
+  });
+}
+
+function saveNeteaseConfig() {
+  const $status = $("#netease-config-status");
+  const $btn = $("#save-netease-config");
+  const payload = {
+    quality: $("#netease-quality").val(),
+    identity: $("#netease-identity").val(),
+  };
+  $btn.prop("disabled", true);
+  $status.text("正在保存...");
+  $.ajax({
+    url: "/api/netease/config",
+    type: "POST",
+    contentType: "application/json",
+    data: JSON.stringify(payload),
+    timeout: 10000,
+  })
+    .done(function (data) {
+      if (data && data.success) {
+        $status.text(
+          "已保存：音质 " + data.quality + "，客户端身份 " + data.identity
+        );
+      } else {
+        $status.text((data && data.error) || "保存网易云设置失败");
+      }
+    })
+    .fail(function () {
+      $status.text("保存网易云设置失败");
+    })
+    .always(function () {
+      $btn.prop("disabled", false);
+    });
+}
+
+function loginNeteaseCookie() {
+  const cookie = ($("#netease-cookie-input").val() || "").trim();
+  const $status = $("#netease-qrcode-status");
+  const $btn = $("#netease-cookie-login");
+  if (!cookie) {
+    $status.text("请先粘贴网易云 Cookie");
+    return;
+  }
+  $btn.prop("disabled", true);
+  $status.text("正在验证网易云 Cookie...");
+  $.ajax({
+    url: "/api/netease/login/cookie",
+    type: "POST",
+    contentType: "application/json",
+    data: JSON.stringify({ cookie: cookie }),
+    timeout: 15000,
+  })
+    .done(function (data) {
+      if (data && data.success) {
+        const name = data.account && data.account.nickname ? "：" + escapeHtml(data.account.nickname) : "";
+        $status.text("网易云 Cookie 登录成功" + name);
+        $("#netease-cookie-input").val("");
+        loadNeteaseAccount();
+      } else {
+        $status.text((data && data.message) || "网易云 Cookie 登录失败");
+      }
+    })
+    .fail(function () {
+      $status.text("网易云 Cookie 登录请求失败");
+    })
+    .always(function () {
+      $btn.prop("disabled", false);
+    });
+}
+
+function loadNeteaseRights() {
+  const $status = $("#netease-rights-status");
+  const $btn = $("#load-netease-rights");
+  $btn.prop("disabled", true);
+  $status.text("正在查询免费听权益...");
+  $.ajax({
+    url: "/api/netease/rights",
+    type: "GET",
+    timeout: 12000,
+    cache: false,
+  })
+    .done(function (data) {
+      if (data && data.success) {
+        const totalSec = Math.max(0, Math.floor((Number(data.remaining_ms) || 0) / 1000));
+        const mins = Math.floor(totalSec / 60);
+        const secs = totalSec % 60;
+        const title = data.title ? "（" + escapeHtml(data.title) + "）" : "";
+        $status.text("免费听剩余：" + mins + " 分 " + secs + " 秒" + title);
+      } else {
+        $status.text((data && data.error) || "查询免费听权益失败");
+      }
+    })
+    .fail(function () {
+      $status.text("查询免费听权益失败");
+    })
+    .always(function () {
+      $btn.prop("disabled", false);
+    });
+}
+
 // ============ 字体加载检测 ============
 // 检测字体加载完成，避免图标文字闪烁
 (function () {
@@ -94,6 +702,50 @@ function fetchQRCode() {
 
 $(function () {
   $("#refresh-qrcode").on("click", fetchQRCode);
+  $("#refresh-netease-qrcode").on("click", fetchNeteaseQRCode);
+  $("#copy-netease-qrcode-link").on("click", function () {
+    const $btn = $(this);
+    const text = neteaseQrUrl || $("#netease-qrcode-link").attr("href") || "";
+    if (!text || text === "#") return;
+    const done = function () {
+      $btn.text("已复制授权链接");
+      setTimeout(function () { $btn.text("复制授权链接"); }, 1500);
+    };
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(done).catch(function () {
+        window.prompt("请复制授权链接：", text);
+      });
+    } else {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand("copy"); done(); } catch (e) { window.prompt("请复制授权链接：", text); }
+      document.body.removeChild(ta);
+    }
+  });
+  $("#netease-logout").on("click", logoutNetease);
+  $("#save-netease-config").on("click", saveNeteaseConfig);
+  $("#netease-cookie-login").on("click", loginNeteaseCookie);
+  $("#load-netease-rights").on("click", loadNeteaseRights);
+  $("#refresh-netease-account-top").on("click", function () {
+    loadTopNeteaseAccount(true);
+  });
+  $("#voice-log-refresh").on("click", function () {
+    loadVoiceLogs(true);
+  });
+  $("#voice-log-pause").on("click", function () {
+    voiceLogPaused = !voiceLogPaused;
+    $(this).text(voiceLogPaused ? "继续自动刷新" : "暂停自动刷新");
+    if (!voiceLogPaused) loadVoiceLogs(false);
+  });
+  loadVoiceLogs(true);
+  startVoiceLogTimer();
+  loadNeteaseAccount();
+  loadNeteaseConfig();
+  loadTopNeteaseAccount(false);
 
   // 拉取版本
   $.get("/getversion", function (data, status) {
@@ -429,7 +1081,17 @@ $(function () {
     // 添加当前 active 类
     $(this).addClass("active");
     $("#tab-" + tabName).addClass("active");
+
+    if (tabName === "netease-qrcode") {
+      loadNeteaseAccount();
+      loadNeteaseConfig();
+    }
   });
+
+  // 支持从网易云页面“登录设置”直接跳到网易云扫码 tab
+  if (location.hash === "#netease" || new URLSearchParams(location.search).get("tab") === "netease") {
+    $('.auth-tab-button[data-tab="netease-qrcode"]').trigger("click");
+  }
 
   // 高级配置 Tab 切换：委托到高级配置容器，阻止冒泡并强制切换面板
   $("#advancedConfigContent").on("click", ".config-tab-button", function (e) {

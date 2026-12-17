@@ -8,11 +8,13 @@ import base64
 import ipaddress
 import json
 import socket
+import time
 import uuid
 from urllib.parse import urljoin, urlparse
 
 import aiohttp
 
+from xiaomusic import netease_service as ns
 from xiaomusic.const import PLAY_TYPE_ALL
 
 LX_QUALITY_PRIORITY = ["master", "flac24bit", "flac", "320k", "192k", "128k"]
@@ -82,6 +84,11 @@ class OnlineMusicService:
         if not self.js_plugin_manager:
             return {"success": False, "error": "JS Plugin Manager not available"}
 
+        plugin_key = str(plugin or "").lower()
+        # 内置网易云音乐源：作为独立音乐源直接搜索
+        if plugin_key in ("netease", "wy_netease"):
+            return await self._search_netease_music(keyword, page, limit)
+
         # 解析关键词和艺术家
         keyword, artist = await self._parse_keyword_and_artist(keyword)
 
@@ -94,14 +101,60 @@ class OnlineMusicService:
 
         if is_lx_server:
             # LX Server在线搜索
-            return await self._execute_lx_server_search(
+            result = await self._execute_lx_server_search(
                 plugin, keyword, artist, page, limit
             )
         else:
             # 插件在线搜索
-            return await self._execute_plugin_search(
+            result = await self._execute_plugin_search(
                 plugin, keyword, artist, page, limit
             )
+
+        # 聚合搜索时把网易云音乐放在结果最前面（优先音源）
+        if str(plugin or "").lower() == "all":
+            netease_result = await self._search_netease_music(keyword, page, limit)
+            netease_data = (
+                netease_result.get("data", [])
+                if netease_result.get("success")
+                else []
+            )
+            existing_data = result.get("data", []) if isinstance(result, dict) else []
+            if netease_data:
+                merged = list(netease_data) + list(existing_data)
+                try:
+                    merged = merged[: max(1, int(limit or 20))]
+                except Exception:
+                    pass
+                if not isinstance(result, dict):
+                    result = {}
+                result["success"] = True
+                result["data"] = merged
+                result["total"] = len(merged)
+                sources = result.get("sources")
+                if not isinstance(sources, dict):
+                    sources = {}
+                sources = {"netease": len(netease_data), **sources}
+                result["sources"] = sources
+        return result
+
+    async def _search_netease_music(self, keyword, page=1, limit=20):
+        """内置网易云音乐源搜索"""
+        try:
+            page = max(1, int(page or 1))
+            limit = max(1, int(limit or 20))
+        except Exception:
+            page, limit = 1, 20
+        try:
+            res = await asyncio.to_thread(
+                ns.search_songs, keyword, min(limit, 30), (page - 1) * limit
+            )
+            res.setdefault("success", True)
+            res["page"] = page
+            res["limit"] = limit
+            return res
+        except Exception as e:
+            self.log.warning("网易云音乐源搜索失败: %s", e)
+            return {"success": False, "error": str(e), "data": [], "total": 0}
 
     async def get_playlist_online(
         self, plugin="all", keyword="", page=1, limit=20, api_type=None, **kwargs
@@ -962,6 +1015,11 @@ class OnlineMusicService:
                     analyze_music_command as utils_analyze_music_command,
                 )
 
+                self.log.info(
+                    "AI提取开始: keyword=%s model=%s",
+                    keyword,
+                    ai_info.get("model", ""),
+                )
                 params = {"command": keyword, "api_key": ai_info.get("api_key")}
 
                 # 添加可选参数
@@ -970,7 +1028,10 @@ class OnlineMusicService:
                 if "model" in ai_info:
                     params["model"] = ai_info["model"]
 
+                started_at = time.monotonic()
                 result = await utils_analyze_music_command(**params)
+                elapsed_ms = round((time.monotonic() - started_at) * 1000, 1)
+                self.log.info("AI提取耗时: %.1f ms", elapsed_ms)
 
                 if result and (result.get("name") or result.get("artist")):
                     song_name = result.get("name", "")
@@ -980,6 +1041,7 @@ class OnlineMusicService:
                     keyword = song_name
                     self.log.info(f"AI提取到的信息: {result}")
                     return keyword, artist
+                self.log.info("AI提取无结果，回退传统解析: keyword=%s", keyword)
 
             except Exception as e:
                 self.log.error(f"AI提取报错: {e}")
@@ -1418,6 +1480,21 @@ class OnlineMusicService:
         Returns:
             dict: 包含成功状态和URL信息的字典
         """
+        # 内置网易云音乐源：直接走 weapi 取直链
+        platform_key = str(
+            music_item.get("platform") or music_item.get("source") or ""
+        ).lower()
+        if platform_key in ("netease", "wy_netease") or music_item.get("netease_id"):
+            song_id = (
+                music_item.get("netease_id")
+                or music_item.get("song_id")
+                or music_item.get("id")
+            )
+            url, msg = await asyncio.to_thread(ns.get_song_url, song_id)
+            if not url:
+                return {"success": False, "error": msg}
+            return {"success": True, "url": url}
+
         # 自动判断接口类型
         is_lx_server = self.js_plugin_manager.is_lx_server(context_info=music_item)
         if is_lx_server:
@@ -1447,6 +1524,18 @@ class OnlineMusicService:
         Returns:
             dict: 包含成功状态和歌词信息的字典
         """
+        # 内置网易云音乐源：直接取歌词
+        platform_key = str(
+            music_item.get("platform") or music_item.get("source") or ""
+        ).lower()
+        if platform_key in ("netease", "wy_netease") or music_item.get("netease_id"):
+            song_id = (
+                music_item.get("netease_id")
+                or music_item.get("song_id")
+                or music_item.get("id")
+            )
+            return await asyncio.to_thread(ns.get_lyric, song_id)
+
         # 自动判断接口类型
         is_lx_server = self.js_plugin_manager.is_lx_server(context_info=music_item)
         if is_lx_server:

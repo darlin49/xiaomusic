@@ -412,6 +412,7 @@ button.mini-button {
 /* Tab 切换组件样式 - 现代卡片式设计 */
 .auth-tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   margin-bottom: 24px;
   padding: 4px;
@@ -421,7 +422,7 @@ button.mini-button {
 }
 
 .auth-tab-button {
-  flex: 1;
+  flex: 1 1 150px;
   background: transparent !important;
   border: none !important;
   padding: 14px 20px !important;
@@ -507,16 +508,19 @@ button.mini-button {
 }
 
 /* 二维码登录：未点击获取前不显示图片 */
-#qrcode-container .qrcode-image-hidden {
+#qrcode-container .qrcode-image-hidden,
+#netease-qrcode-container .qrcode-image-hidden {
   display: none !important;
 }
 
-#qrcode-container {
+#qrcode-container,
+#netease-qrcode-container {
   width: 100%;
   max-width: 320px;
 }
 
-#qrcode-image {
+#qrcode-image,
+#netease-qrcode-image {
   display: block;
   width: 100%;
   max-width: 100%;
@@ -526,7 +530,9 @@ button.mini-button {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
 }
 
-#qrcode-status {
+#qrcode-status,
+#netease-qrcode-status,
+#netease-account-status {
   overflow-wrap: anywhere;
 }
 
@@ -577,7 +583,8 @@ button.mini-button {
     text-align: left;
   }
 
-  #qrcode-container {
+  #qrcode-container,
+  #netease-qrcode-container {
     max-width: 260px;
   }
 }
@@ -1185,4 +1192,32 @@ hr {
   -webkit-font-feature-settings: "liga";
   font-feature-settings: "liga";
   -webkit-font-smoothing: antialiased;
+}
+
+.setting-hint { font-size: 12px; color: #888; margin: 6px 0 0; line-height: 1.5; }
+
+/* 小爱 / AI / 推流日志 */
+.voice-log-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.voice-log-toolbar button {
+  margin: 0;
+}
+.voice-log-content {
+  margin: 0;
+  padding: 12px;
+  max-height: 380px;
+  overflow: auto;
+  background: #111827;
+  color: #e5e7eb;
+  border-radius: 8px;
+  font-family: Consolas, "SFMono-Regular", Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-all;
 }

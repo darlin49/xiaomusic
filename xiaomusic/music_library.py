@@ -178,7 +178,10 @@ class MusicLibrary:
 
         # 歌单排序
         for list_name, play_list in self.music_list.items():
-            if not self.is_online_music(list_name):
+            if (
+                not self.is_online_music(list_name)
+                and not self.is_netease_queue_playlist(list_name)
+            ):
                 play_list.sort(key=custom_sort_key)
 
         # 非自定义歌单
@@ -710,11 +713,19 @@ class MusicLibrary:
         """
         return name in self._all_radio
 
+    # 网易云面板「临时播放队列」同步到服务端的歌单名
+    NETEASE_QUEUE_PLAYLIST = "网易云播放队列"
+
     # 是否是在线音乐
     @staticmethod
     def is_online_music(cur_playlist):
         # cur_playlist 开头是 '_online_' 则表示online
         return cur_playlist.startswith("_online_")
+
+    @staticmethod
+    def is_netease_queue_playlist(cur_playlist):
+        """网易云播放队列：歌曲按队列原顺序保存，不做字母排序"""
+        return cur_playlist == MusicLibrary.NETEASE_QUEUE_PLAYLIST
 
     def is_web_music(self, name):
         """是否是网络歌曲

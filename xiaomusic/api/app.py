@@ -69,6 +69,19 @@ app.add_middleware(
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
 
+@app.middleware("http")
+async def no_cache_static_pages(request, call_next):
+    """静态页面/脚本强制协商缓存，避免浏览器继续使用旧版首页。"""
+    response = await call_next(request)
+    path = request.url.path
+    if path == "/" or (
+        path.startswith("/static/")
+        and path.rsplit(".", 1)[-1].lower() in ("html", "js", "css")
+    ):
+        response.headers["Cache-Control"] = "no-cache, must-revalidate"
+    return response
+
+
 def HttpInit(_xiaomusic: "XiaoMusic"):
     """初始化 HTTP 服务器
 

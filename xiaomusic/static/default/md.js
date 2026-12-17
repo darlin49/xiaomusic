@@ -404,6 +404,8 @@ function webPlay() {
 }
 
 function play() {
+  if (window.NeteasePlayer && window.NeteasePlayer.playSelected && window.NeteasePlayer.playSelected()) return;
+  if (window.NeteasePlayer && window.NeteasePlayer.toggle()) return;
   var did = $("#did").val();
   if (did == "web_device") {
     webPlay();
@@ -433,6 +435,7 @@ function playOnDevice() {
   });
 }
 function stopPlay() {
+  if (window.NeteasePlayer && window.NeteasePlayer.stop()) return;
   var did = $("#did").val();
 
   if (did == "web_device") {
@@ -464,6 +467,7 @@ function stopPlay() {
 }
 
 function prevTrack() {
+  if (window.NeteasePlayer && window.NeteasePlayer.prev()) return;
   var did = $("#did").val();
   audioElement = document.getElementById("audio");
   audioElement.removeAttribute('src')
@@ -479,6 +483,7 @@ function prevTrack() {
 }
 
 function nextTrack() {
+  if (window.NeteasePlayer && window.NeteasePlayer.next()) return;
   var did = $("#did").val();
   audioElement = document.getElementById("audio");
   audioElement.removeAttribute('src')
@@ -701,7 +706,7 @@ function addToFavorites() {
 
 function openSettings() {
   console.log("打开设置");
-  window.location.href = "setting.html";
+  window.location.href = "setting.html?version=202612180700";
 }
 function toggleVolume() {
   const isVisible = $("#volume-component").is(":visible");
@@ -979,52 +984,80 @@ function _refresh_music_list(callback) {
       `播放列表已加载，共 ${playlistOptions.length} 个列表`,
     );
 
-    $("#music_list").change(function () {
+    $("#music_list").off("change").change(function () {
       const selectedValue = $(this).val();
       localStorage.setItem("cur_playlist", selectedValue);
       $("#music_name").empty();
       const cur_music = localStorage.getItem("cur_music");
       console.log("#music_name cur_music", cur_music);
 
-      // 收集所有歌曲选项
-      var songOptions = [];
-      $.each(data[selectedValue], function (index, item) {
-        const songValue =
-          typeof item === "string"
-            ? item
-            : item && typeof item === "object"
-              ? item.name || item.title || item.id || JSON.stringify(item)
-              : String(item);
-        songOptions.push({
-          value: songValue,
-          text: songValue,
+      const applySongList = function (freshData) {
+        // 收集所有歌曲选项
+        var songOptions = [];
+        $.each((freshData && freshData[selectedValue]) || [], function (index, item) {
+          const songValue =
+            typeof item === "string"
+              ? item
+              : item && typeof item === "object"
+                ? item.name || item.title || item.id || JSON.stringify(item)
+                : String(item);
+          songOptions.push({
+            value: songValue,
+            text: songValue,
+          });
         });
+
+        // 批量填充歌曲选项
+        fillSelectOptions(
+          "#music_name",
+          songOptions,
+          cur_music,
+          `歌曲列表已加载，共 ${songOptions.length} 首歌曲`,
+        );
+
+        // 本机播放：更新播放列表
+        var did = $("#did").val();
+        if (did == "web_device") {
+          const playlistData = $("#music_name option")
+            .map(function () {
+              return $(this).val();
+            })
+            .get();
+          WebPlayer.setPlayList(playlistData);
+          WebPlayer.setPlaylist(selectedValue);
+          console.log("本机播放列表已更新:", selectedValue);
+        }
+
+        // 通知网易云面板：如果选中的是同步歌单，把服务端队列同步进「播放队列」抽屉
+        try {
+          document.dispatchEvent(
+            new CustomEvent("nm-playlist-change", {
+              detail: {
+                name: selectedValue,
+                songs: (freshData && freshData[selectedValue]) || [],
+              },
+            }),
+          );
+        } catch (e) {}
+      };
+
+      // 每次切换歌单都取最新 /musiclist，保证动态同步的「网易云播放队列」歌曲不过期
+      $.get("/musiclist", function (freshData) {
+        // 顺便更新各歌单计数，不重置当前选中
+        $("#music_list option").each(function () {
+          const key = this.value;
+          if (freshData && Object.prototype.hasOwnProperty.call(freshData, key)) {
+            this.textContent = `${key} (${freshData[key].length})`;
+          }
+        });
+        applySongList(freshData);
+      }).fail(function () {
+        applySongList(data);
       });
-
-      // 批量填充歌曲选项
-      fillSelectOptions(
-        "#music_name",
-        songOptions,
-        cur_music,
-        `歌曲列表已加载，共 ${songOptions.length} 首歌曲`,
-      );
-
-      // 本机播放：更新播放列表
-      var did = $("#did").val();
-      if (did == "web_device") {
-        const playlistData = $("#music_name option")
-          .map(function () {
-            return $(this).val();
-          })
-          .get();
-        WebPlayer.setPlayList(playlistData);
-        WebPlayer.setPlaylist(selectedValue);
-        console.log("本机播放列表已更新:", selectedValue);
-      }
     });
 
     // 监听歌曲选择变化（本机播放）
-    $("#music_name").on("change", function () {
+    $("#music_name").off("change").on("change", function () {
       var did = $("#did").val();
       if (did == "web_device") {
         const selectedMusic = $(this).val();
@@ -1631,6 +1664,8 @@ function startWebSocket(did, token) {
     ws.onmessage = (event) => {
       const data = JSON.parse(event.data);
       if (data.ret !== "OK") return;
+      // 本页网易云队列试听期间，底部播放条由网易云播放器接管
+      if (window.NeteasePlayer && window.NeteasePlayer.isActive()) return;
 
       isPlaying = data.is_playing;
       let cur_music = data.cur_music || "";
@@ -1649,6 +1684,12 @@ function startWebSocket(did, token) {
       }
 
       localStorage.setItem("cur_music", cur_music);
+      // 设备播放时，把当前歌曲同步高亮到「播放队列」抽屉
+      if (window.NeteasePlayer && window.NeteasePlayer.highlightByLabel) {
+        try {
+          window.NeteasePlayer.highlightByLabel(cur_music);
+        } catch (e) {}
+      }
       updateProgressUI();
     };
 
@@ -1678,6 +1719,7 @@ function startWebSocket(did, token) {
 
 // 每秒更新播放进度
 function updateProgressUI() {
+  if (window.NeteasePlayer && window.NeteasePlayer.isActive()) return;
   const progressPercent = duration > 0 ? (offset / duration) * 100 : 0;
   $("#progress").val(progressPercent);
   $("#current-time").text(formatTime(offset));
@@ -1776,6 +1818,7 @@ $(document).ready(function () {
 
 // 更新本机播放状态 UI
 function updateWebPlayingUI() {
+  if (window.NeteasePlayer && window.NeteasePlayer.isActive()) return;
   const audioElement = document.getElementById("audio");
   const currentMusic = WebPlayer.getCurrentMusic();
 
@@ -1889,6 +1932,7 @@ function initWebPlayer() {
 
   // 监听时间更新事件
   audioElement.addEventListener("timeupdate", function () {
+    if (window.NeteasePlayer && window.NeteasePlayer.isActive()) return;
     const currentTime = audioElement.currentTime;
     const duration = audioElement.duration;
 
@@ -1915,6 +1959,7 @@ function initWebPlayer() {
 
   // 监听元数据加载事件
   audioElement.addEventListener("loadedmetadata", function () {
+    if (window.NeteasePlayer && window.NeteasePlayer.isActive()) return;
     const duration = audioElement.duration;
     console.log("Audio metadata loaded, duration:", duration);
 

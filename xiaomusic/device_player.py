@@ -8,12 +8,14 @@ import copy
 import json
 import os
 import random
+import re
 import time
 from typing import TYPE_CHECKING
 
 import aiohttp
 from miservice import miio_command
 
+from xiaomusic import netease_service as ns
 from xiaomusic.config import Device
 
 if TYPE_CHECKING:
@@ -245,7 +247,14 @@ class XiaoMusicDevice:
             is_online = self.xiaomusic.music_library.is_online_music(list_name)
 
             # 如果是本地目录歌单，且列表都是纯字符串，执行本地特定的字母自然排序
-            if not is_online and len(self._play_list) > 0:
+            # 在线歌单、网易云播放队列保持原始顺序
+            if (
+                not is_online
+                and not self.xiaomusic.music_library.is_netease_queue_playlist(
+                    list_name
+                )
+                and len(self._play_list) > 0
+            ):
                 has_non_str_item = any(
                     not isinstance(item, str) for item in self._play_list
                 )
@@ -291,6 +300,116 @@ class XiaoMusicDevice:
         await self.add_download_music(name)
         return True
 
+    @staticmethod
+    def _norm_compare_text(value: str) -> str:
+        text = str(value or "").lower()
+        text = re.sub(r"\([^)]*\)|\[[^\]]*\]|（[^）]*）", "", text)
+        text = re.sub(r"[^0-9a-z\u4e00-\u9fff]+", "", text)
+        return text
+
+    _ARTIST_ALIAS_GROUPS = [
+        ("queen", ["皇后乐队", "queen"]),
+        ("thebeatles", ["披头士", "thebeatles", "beatles"]),
+        ("justinbieber", ["比伯", "贾斯汀比伯", "贾斯汀·比伯", "justinbieber"]),
+        ("theweeknd", ["盆栽", "theweeknd", "the weekend", "威肯"]),
+        ("jaychou", ["周杰伦", "周董", "杰伦", "jay"]),
+        ("taylorswift", ["霉霉", "泰勒·斯威夫特", "泰勒斯威夫特", "taylorswift"]),
+        ("edsheeran", ["黄老板", "edsheeran"]),
+        ("drake", ["公鸭", "drake"]),
+        ("billieeilish", ["碧梨", "billieeilish"]),
+        ("brunomars", ["火星哥", "brunomars"]),
+        ("katyperry", ["水果姐", "katyperry"]),
+        ("kanyewest", ["侃爷", "kanyewest"]),
+        ("rihanna", ["蕾哈娜", "riri", "rihanna"]),
+        ("michaeljackson", ["迈克尔杰克逊", "迈克尔·杰克逊", "mj", "michaeljackson"]),
+        ("taylorswift", ["泰勒", "taylor"]),
+    ]
+
+    @classmethod
+    def _canonical_artist_token(cls, token: str) -> str:
+        norm = cls._norm_compare_text(token)
+        for canonical, aliases in cls._ARTIST_ALIAS_GROUPS:
+            if norm in {cls._norm_compare_text(a) for a in aliases}:
+                return canonical
+        return norm
+
+    @classmethod
+    def _artist_tokens(cls, value: str) -> set:
+        text = str(value or "").lower()
+        text = re.sub(r"\([^)]*\)|\[[^\]]*\]|（[^）]*）", "", text)
+        parts = re.split(r"[;,，、/&]|feat\.?|ft\.?", text)
+        return {
+            cls._canonical_artist_token(p)
+            for p in parts
+            if cls._norm_compare_text(p)
+        }
+
+    @classmethod
+    def _is_ai_consistent_with_xiaoai(cls, ai_result: dict, xiaoai_song: dict) -> bool:
+        ai_name = cls._norm_compare_text(ai_result.get("name"))
+        ai_artist = cls._norm_compare_text(ai_result.get("artist"))
+        x_name = cls._norm_compare_text(xiaoai_song.get("name"))
+        x_artist = cls._norm_compare_text(xiaoai_song.get("artist"))
+        checks = []
+        if ai_name and x_name:
+            checks.append(ai_name == x_name or ai_name in x_name or x_name in ai_name)
+        if ai_artist and x_artist:
+            ai_parts = cls._artist_tokens(ai_result.get("artist"))
+            x_parts = cls._artist_tokens(xiaoai_song.get("artist"))
+            checks.append(
+                bool(ai_parts & x_parts)
+                or ai_artist in x_artist
+                or x_artist in ai_artist
+            )
+        # “大概一致”：歌名或歌手有一项能对上即可；如果 AI 同时给出完整歌名/歌手，
+        # 即使小爱匹配到的是翻唱版本，也优先采用 AI 的正确原唱结果。
+        return bool(checks) and any(checks)
+
+    @classmethod
+    def _song_result_to_query(cls, result: dict) -> str:
+        name = str(result.get("name") or "").strip()
+        artist = str(result.get("artist") or "").strip()
+        if name and artist:
+            return f"{name} {artist}"
+        if name:
+            return name
+        if artist:
+            return f"{artist}的歌"
+        return ""
+
+    async def _call_ai_for_music(self, query: str) -> dict:
+        try:
+            ai_info = (
+                self.xiaomusic.online_music_service.js_plugin_manager.get_aiapi_info()
+            )
+        except Exception as e:
+            self.log.warning("读取AI配置失败: %s", e)
+            return {}
+        if not (ai_info.get("enabled", False) and ai_info.get("api_key", "").strip()):
+            return {}
+        try:
+            from xiaomusic.utils.openai_utils import analyze_music_command
+
+            self.log.info(
+                "AI提取开始: keyword=%s model=%s", query, ai_info.get("model", "")
+            )
+            params = {"command": query, "api_key": ai_info.get("api_key")}
+            if ai_info.get("base_url"):
+                params["base_url"] = ai_info["base_url"]
+            if ai_info.get("model"):
+                params["model"] = ai_info["model"]
+            started = time.monotonic()
+            result = await analyze_music_command(**params)
+            elapsed_ms = round((time.monotonic() - started) * 1000, 1)
+            self.log.info("AI提取耗时: %.1f ms", elapsed_ms)
+            if result and (result.get("name") or result.get("artist")):
+                self.log.info("AI提取到的信息: %s", result)
+                return result
+            self.log.info("AI提取无结果，回退小爱原词: keyword=%s", query)
+        except Exception as e:
+            self.log.error("AI提取报错: %s", e)
+        return {}
+
     async def _play_internal(self, name="", search_key="", allow_download=True):
         """播放歌曲的内部统一实现
 
@@ -323,6 +442,65 @@ class XiaoMusicDevice:
 
         max_results = self.config.fuzzy_match_max_results
         auto_index = None
+        query_for_netease = search_key or name
+        netease_track = None
+        xiaoai_song = getattr(self, "_xiaoai_native_song", None)
+        self._xiaoai_native_song = None
+        if allow_download:
+            # 周杰伦自定义本地歌曲保留本地优先；其他歌曲一律先查网易云，查不到再回退本地
+            jay_keywords = ("周杰伦", "周董")
+            local_candidates = self.xiaomusic.music_library.find_real_music_name(
+                name, n=max_results
+            )
+            jay_query = any(k in query_for_netease for k in jay_keywords)
+            jay_local = any(
+                any(k in str(item) for k in jay_keywords) for item in local_candidates
+            )
+            local_first = (jay_query or jay_local) and bool(local_candidates)
+            if local_first:
+                self.log.info(
+                    "周杰伦本地优先命中，跳过网易云解析: query=%s local=%s",
+                    query_for_netease,
+                    local_candidates[:3],
+                )
+            else:
+                # 以 AI 为主：语音点歌直接采用 AI 解析结果作为网易云搜索词，
+                # 不再和小爱原生解析结果比对；AI 无结果时才回退原始口令。
+                ai_result = await self._call_ai_for_music(query_for_netease) if search_key else {}
+                if ai_result:
+                    ai_query = self._song_result_to_query(ai_result)
+                    if ai_query:
+                        query_for_netease = ai_query
+                    self.log.info(
+                        "以AI为主采用搜索词: %s", query_for_netease
+                    )
+                elif search_key:
+                    self.log.info(
+                        "AI无结果，回退原始口令搜索: %s", query_for_netease
+                    )
+                netease_track = await self._resolve_netease_track(query_for_netease)
+                if netease_track:
+                    title = str(netease_track.get("name") or "").strip()
+                    first_artist = (
+                        str(netease_track.get("artist") or "").split("/")[0].strip()
+                    )
+                    if title:
+                        name = f"{title}-{first_artist}" if first_artist else title
+                        # 保存本次已解析到的网易云结果，后续下载直接复用，避免再次搜索
+                        if not hasattr(self, "_resolved_netease_cache"):
+                            self._resolved_netease_cache = {}
+                        self._resolved_netease_cache[name] = netease_track
+                        self.log.info(
+                            "网易云优先命中: %s - %s (%s)，播放名: %s",
+                            title,
+                            netease_track.get("artist", ""),
+                            netease_track.get("id", ""),
+                            name,
+                        )
+                else:
+                    self.log.info(
+                        "网易云未匹配到歌曲，回退本地搜索: query=%s", query_for_netease
+                    )
 
         parsed_name, parsed_index = parse_ordinal_suffix(name)
         if parsed_index is not None:
@@ -348,6 +526,37 @@ class XiaoMusicDevice:
             names = self.xiaomusic.music_library.find_real_music_name(
                 name, n=max_results
             )
+
+        # 已命中网易云歌曲时，只接受与网易云歌曲名一致或包含该名称的本地文件，
+        # 避免旧的模糊本地文件（如“THE WEEKEND的歌.mp3”）抢占云端结果。
+        if netease_track and names:
+            norm_target = self._norm_text(name)
+            filtered = [
+                item
+                for item in names
+                if norm_target
+                and (
+                    norm_target in self._norm_text(item)
+                    or self._norm_text(item) in norm_target
+                )
+            ]
+            if len(filtered) != len(names):
+                self.log.info(
+                    "网易云优先: 过滤不匹配的本地候选 %s -> %s",
+                    names,
+                    filtered,
+                )
+            names = filtered
+
+        # 网易云已明确匹配到歌曲时，本地出现重复缓存/歌单条目也直接播放，不再追问第几个
+        if netease_track and len(names) > 1 and auto_index is None:
+            chosen = names[0]
+            self.log.info(
+                "网易云优先: 多个本地候选指向同一首，自动选择并直接播放: %s (候选: %s)",
+                chosen,
+                names,
+            )
+            names = [chosen]
 
         self.log.info(
             f"play_internal. 搜索关键词:{name} 匹配数量:{len(names)} auto_index:{auto_index}"
@@ -602,6 +811,27 @@ class XiaoMusicDevice:
 
         self.log.info(f"【{name}】已经开始播放了")
 
+        # 记录播放历史（本地/语音点歌）
+        try:
+            from xiaomusic import play_history
+
+            meta: dict = {"title": name, "source": "xiaomusic", "did": getattr(self, "did", "")}
+            cache = getattr(self, "_resolved_netease_cache", None) or {}
+            track = cache.get(name)
+            if isinstance(track, dict):
+                meta.update(
+                    {
+                        "song_id": track.get("id") or track.get("song_id") or "",
+                        "title": track.get("name") or track.get("title") or name,
+                        "artist": track.get("artist") or "",
+                        "cover": track.get("artwork") or track.get("cover") or "",
+                        "duration": track.get("duration") or 0,
+                    }
+                )
+            play_history.record(meta)
+        except Exception as e:
+            self.log.debug("record play history failed: %s", e)
+
         # 记录歌曲开始播放的时间
         self._start_time = time.time()
         self._paused_time = 0
@@ -691,13 +921,17 @@ class XiaoMusicDevice:
         await self.check_replay()
 
     async def force_stop_xiaoai(self, device_id):
-        """强制停止小爱播放"""
+        """强制停止小爱原生播放/回答，让位给 XiaoMusic 推流"""
         try:
             ret = await self.auth_manager.mina_service.player_pause(device_id)
             self.log.info(
                 f"force_stop_xiaoai player_pause device_id:{device_id} ret:{ret}"
             )
-            await self.stop_if_xiaoai_is_playing(device_id)
+            # 不等待状态查询，直接再发 stop，确保原生 TTS / 播放立即被打断
+            stop_ret = await self.auth_manager.mina_service.player_stop(device_id)
+            self.log.info(
+                f"force_stop_xiaoai player_stop device_id:{device_id} ret:{stop_ret}"
+            )
         except Exception as e:
             self.log.warning(f"Execption {e}")
 
@@ -738,13 +972,197 @@ class XiaoMusicDevice:
         self.log.info("Download Process is still running.")
         return True
 
+    @staticmethod
+    def _prefer_netease_query(query: str) -> bool:
+        """语音点歌时优先让网易云解析的意图：歌手名/热歌/歌手+歌名。"""
+        query = str(query or "").strip()
+        if not query:
+            return False
+        if XiaoMusicDevice._is_artist_query(query):
+            return True
+        # “歌手+的+歌名”，例如“THE WEEKEND的STAR BOY”“周杰伦的晴天”
+        return bool(re.search(r"\S+的\S+", query))
+
+    @staticmethod
+    def _is_artist_query(query: str) -> bool:
+        query = str(query or "").strip()
+        if not query:
+            return False
+        return bool(
+            re.match(
+                r"^\s*(.+?)\s*(?:的)?(?:最)?(?:热门|热歌|热曲)(?:的)?(?:歌曲|歌|音乐|曲)?\s*$",
+                query,
+            )
+            or re.match(r"^\s*(.+?)\s*的歌\s*$", query)
+        )
+
+    @staticmethod
+    def _norm_text(value: str) -> str:
+        return re.sub(r"[\s\-_·/]+", "", str(value or "").lower())
+
+    async def _resolve_netease_track(self, search_key: str):
+        """把语音点歌关键词解析成网易云歌曲；支持“某歌手最热门的歌/热门歌曲”。"""
+        query = str(search_key or "").strip()
+        if not query:
+            return None
+        query = re.sub(r"^(?:一首|歌曲|歌)\s*", "", query).strip()
+        if not query:
+            return None
+
+        # “XX最热门的歌 / XX热门歌曲 / XX热歌”
+        hot_match = re.match(
+            r"^\s*(.+?)\s*(?:的)?(?:最)?(?:热门|热歌|热曲)(?:的)?(?:歌曲|歌|音乐|曲)?\s*$",
+            query,
+        )
+        # “XX的歌” 优先按歌手找；如果找不到再按歌名搜
+        artist_songs_match = re.match(r"^\s*(.+?)\s*的歌\s*$", query)
+
+        artist_name = ""
+        if hot_match:
+            artist_name = hot_match.group(1).strip()
+        elif artist_songs_match:
+            artist_name = artist_songs_match.group(1).strip()
+
+        if artist_name:
+            try:
+                artist_res = await asyncio.to_thread(
+                    ns.search_type, artist_name, "artist", 5, 0
+                )
+                artists = (artist_res or {}).get("data") or []
+                if artists:
+                    # 直接采用网易云歌手搜索的首位结果：其排序对别名/近似拼写更准确
+                    # （例如 THE WEEKEND / 盆栽 -> The Weeknd，避免被同名小歌手截胡）
+                    picked = artists[0]
+                    artist_id = picked.get("id")
+                    if artist_id:
+                        page = await asyncio.to_thread(ns.get_artist_page, artist_id)
+                        tracks = (page or {}).get("data") or []
+                        if tracks:
+                            track = tracks[0]
+                            self.log.info(
+                                "网易云语音点歌解析: 歌手【%s】(%s) 最热门歌曲 -> %s - %s (id=%s)",
+                                picked.get("name", artist_name),
+                                artist_id,
+                                track.get("name", ""),
+                                track.get("artist", ""),
+                                track.get("id", ""),
+                            )
+                            return track
+            except Exception as e:
+                self.log.warning("网易云歌手热歌解析失败: %s, query=%s", e, query)
+            if hot_match:
+                # 明确要热歌但歌手没匹配到，不能用整句话去胡乱下歌
+                return None
+
+        # 普通歌曲搜索：优先找名称/歌手匹配的候选
+        try:
+            song_res = await asyncio.to_thread(ns.search_songs, query, 10, 0)
+            tracks = (song_res or {}).get("data") or []
+            if not tracks:
+                return None
+            norm_query = self._norm_text(query)
+            picked = tracks[0]
+            for cand in tracks:
+                title = self._norm_text(cand.get("name", ""))
+                artist = self._norm_text(cand.get("artist", ""))
+                if title == norm_query or (
+                    title and (title in norm_query or norm_query in title)
+                ) or (artist and artist in norm_query):
+                    picked = cand
+                    break
+            self.log.info(
+                "网易云语音点歌解析: 关键词【%s】 -> %s - %s (id=%s)",
+                query,
+                picked.get("name", ""),
+                picked.get("artist", ""),
+                picked.get("id", ""),
+            )
+            return picked
+        except Exception as e:
+            self.log.warning("网易云歌曲搜索失败: %s, query=%s", e, query)
+            return None
+
+    async def _try_download_netease(self, search_key: str, name: str) -> bool:
+        """语音点歌优先从网易云搜索并下载；失败再回退原有 yt-dlp 搜索。"""
+        try:
+            cookies = ns.load_cookies()
+            if not cookies.get("MUSIC_U"):
+                self.log.info("网易云未登录，语音点歌回退默认搜索源")
+                return False
+            cache = getattr(self, "_resolved_netease_cache", {})
+            track = cache.pop(name, None)
+            if track:
+                self.log.info(
+                    "复用已解析的网易云结果，不再重复搜索: %s - %s (%s)",
+                    track.get("name", ""),
+                    track.get("artist", ""),
+                    track.get("id", ""),
+                )
+            else:
+                track = await self._resolve_netease_track(search_key)
+            if not track:
+                self.log.info("网易云未匹配到歌曲，回退默认搜索源: %s", search_key)
+                return False
+            song_id = track.get("id") or track.get("song_id") or track.get("netease_id")
+            if not song_id:
+                return False
+            url, msg = await asyncio.to_thread(ns.get_song_url, song_id)
+            if not url:
+                self.log.info(
+                    "网易云取流失败(song_id=%s): %s，回退默认搜索源", song_id, msg
+                )
+                return False
+
+            file_path = os.path.join(self.config.download_path, f"{name}.mp3")
+            tmp_path = file_path + ".part"
+            os.makedirs(self.config.download_path, exist_ok=True)
+            headers = {
+                "User-Agent": (
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+                ),
+                "Referer": "https://music.163.com/",
+            }
+            timeout = aiohttp.ClientTimeout(total=120, sock_read=60)
+            async with aiohttp.ClientSession(timeout=timeout) as session:
+                async with session.get(url, headers=headers) as resp:
+                    if resp.status not in (200, 206):
+                        self.log.warning("网易云音频下载失败 HTTP %s", resp.status)
+                        return False
+                    with open(tmp_path, "wb") as f:
+                        async for chunk in resp.content.iter_chunked(64 * 1024):
+                            if chunk:
+                                f.write(chunk)
+            if not os.path.exists(tmp_path) or os.path.getsize(tmp_path) < 1024:
+                self.log.warning("网易云音频下载文件异常，回退默认搜索源")
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
+                return False
+            os.replace(tmp_path, file_path)
+            chmodfile(file_path)
+            self.log.info(
+                "网易云语音点歌下载完成: %s -> %s (%s)",
+                search_key,
+                track.get("name", ""),
+                file_path,
+            )
+            return True
+        except Exception as e:
+            self.log.warning("网易云语音点歌下载异常: %s, query=%s", e, search_key)
+            return False
+
     async def download(self, search_key, name):
-        """下载歌曲"""
+        """下载歌曲：优先网易云，失败回退 yt-dlp 搜索。"""
         if self._download_proc:
             try:
                 self._download_proc.kill()
             except ProcessLookupError:
                 pass
+
+        if await self._try_download_netease(search_key, name):
+            return
 
         sbp_args = (
             "yt-dlp",
