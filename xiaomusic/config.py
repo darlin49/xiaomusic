@@ -270,6 +270,10 @@ class Config:
                 self.key_match_order.append(k)
 
     def init(self):
+        if not self.hostname or str(self.hostname).strip().lower() in ("auto", "detect", "0.0.0.0"):
+            self.hostname = f"http://{self._detect_local_ip()}"
+        elif not str(self.hostname).startswith(("http://", "https://")):
+            self.hostname = f"http://{self.hostname}"
         self.key_match_order = default_key_match_order()
         self.key_word_dict = default_key_word_dict()
         self.append_keyword(self.keywords_playlocal, "playlocal")
@@ -291,9 +295,10 @@ class Config:
     def __post_init__(self) -> None:
         if self.proxy:
             validate_proxy(self.proxy)
-        if self.hostname:
-            if not self.hostname.startswith(("http://", "https://")):
-                self.hostname = f"http://{self.hostname}"  # 默认 http
+        if not self.hostname or self.hostname.strip().lower() in ("auto", "detect", "0.0.0.0"):
+            self.hostname = f"http://{self._detect_local_ip()}"
+        elif not self.hostname.startswith(("http://", "https://")):
+            self.hostname = f"http://{self.hostname}"  # 默认 http
 
         self.init()
         # 保存配置到 config-example.json 文件
@@ -333,7 +338,62 @@ class Config:
         return None
 
     @staticmethod
+    def _is_wsl() -> bool:
+        if os.getenv("WSL_DISTRO_NAME"):
+            return True
+        try:
+            with open("/proc/version", "r", encoding="utf-8", errors="ignore") as f:
+                return "microsoft" in f.read().lower()
+        except OSError:
+            return False
+
+    @staticmethod
+    def _detect_windows_host_ip() -> str:
+        """WSL 下返回 Windows 宿主机的局域网 IP（小爱音箱可访问的地址）。"""
+        import subprocess
+
+        ps = (
+            "$c = Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -ne $null } "
+            "| Select-Object -First 1; if ($c) { $c.IPv4Address.IPAddress }"
+        )
+        for exe in ("powershell.exe", "pwsh.exe"):
+            try:
+                r = subprocess.run(
+                    [exe, "-NoProfile", "-NonInteractive", "-Command", ps],
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                    cwd="/",
+                )
+                ip = (r.stdout or "").strip().splitlines()
+                if ip and ip[0].strip():
+                    return ip[0].strip()
+            except Exception:
+                continue
+        return ""
+
+    @staticmethod
+    def _read_wsl_host_ip_file() -> str:
+        """WSL 下读取 Windows 启动脚本写入的宿主机局域网 IP 文件 .host_ip。"""
+        try:
+            base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            with open(os.path.join(base, ".host_ip"), "r", encoding="utf-8") as f:
+                ip = f.read().strip()
+            parts = ip.split(".")
+            if len(parts) == 4 and all(p.isdigit() and 0 <= int(p) <= 255 for p in parts):
+                return ip
+        except OSError:
+            pass
+        return ""
+
+    @staticmethod
     def _detect_local_ip() -> str:
+        if Config._is_wsl():
+            ip = Config._read_wsl_host_ip_file()
+            if not ip:
+                ip = Config._detect_windows_host_ip()
+            if ip:
+                return ip
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
                 s.connect(("8.8.8.8", 80))

@@ -78,6 +78,8 @@ class ConfigManager:
 
         # 转换为字典并保存
         data = asdict(self.config)
+        # 保存时 hostname 始终留 auto，避免把当前机器 IP 写死，换机器/换网络后自动重新探测
+        data["hostname"] = "auto"
         self.do_saveconfig(data)
         self.log.info("save_cur_config ok")
 

@@ -61,13 +61,60 @@ class JSPluginManager:
         # 加载插件
         self._load_plugins()
 
+    def _resolve_node_executable(self) -> str:
+        """查找可用的 Node.js 可执行文件。
+
+        优先使用随项目打包的 node/node.exe，其次环境变量、PATH 和常见安装目录，
+        避免从 WSL 等精简 PATH 环境启动时找不到 node。
+        """
+        project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        names = ["node.exe", "node"] if os.name == "nt" else ["node"]
+        candidates = []
+
+        env_node = os.environ.get("XIAOMUSIC_NODE")
+        if env_node:
+            candidates.append(env_node)
+
+        for base in (project_root, os.getcwd()):
+            for folder in ("node", "nodejs", os.path.join("runtime", "node")):
+                for name in names:
+                    candidates.append(os.path.join(base, folder, name))
+
+        found = shutil.which("node") or shutil.which("node.exe")
+        if found:
+            candidates.append(found)
+
+        if os.name == "nt":
+            local_app_data = os.environ.get("LOCALAPPDATA", "")
+            program_files = os.environ.get("ProgramFiles", r"C:\Program Files")
+            program_files_x86 = os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")
+            candidates.extend(
+                [
+                    os.path.join(program_files, "nodejs", "node.exe"),
+                    os.path.join(program_files_x86, "nodejs", "node.exe"),
+                    os.path.join(local_app_data, "Programs", "nodejs", "node.exe"),
+                    r"C:\nodejs\node.exe",
+                    r"D:\nodejs\node.exe",
+                ]
+            )
+
+        for candidate in candidates:
+            if candidate and os.path.isfile(candidate):
+                return candidate
+
+        raise FileNotFoundError(
+            "未找到 Node.js。请安装 Node.js，或把 node.exe 放到项目的 node 目录下。"
+        )
+
     def _start_node_process(self):
         """启动 Node.js 子进程"""
         runner_path = os.path.join(os.path.dirname(__file__), "js_plugin_runner.js")
 
         try:
+            node_executable = self._resolve_node_executable()
+            self.log.info(f"Using Node.js executable: {node_executable}")
             self.node_process = subprocess.Popen(
-                ["node", "--max-old-space-size=128", runner_path],
+                [node_executable, "--max-old-space-size=128", runner_path],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
