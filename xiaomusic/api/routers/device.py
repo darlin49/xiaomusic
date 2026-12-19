@@ -9,7 +9,6 @@ from fastapi import (
 )
 
 from xiaomusic.api.dependencies import (
-    config,
     log,
     verification,
     xiaomusic,
@@ -88,31 +87,6 @@ async def do_cmd(data: DidCmd):
             log.warning(f"Execption {e}")
         return {"ret": "OK"}
     return {"ret": "Unknow cmd"}
-
-
-@router.get("/api/simulate_voice")
-async def simulate_voice(cmd: str = "", did: str = ""):
-    """模拟拦截到一条小爱语音口令，直接进入 XiaoMusic 指令处理链路。"""
-    if not did:
-        did = str(config.mi_did or "").split(",")[0].strip()
-    if not did:
-        devices = getattr(config, "devices", {}) or {}
-        did = next(iter(devices.keys()), "")
-    if not did or not xiaomusic.did_exist(did):
-        return {"ret": "Did not exist", "did": did}
-
-    cmd = (cmd or "").strip()
-    if not cmd:
-        return {"ret": "Empty cmd", "did": did}
-
-    log.info(f"[SIMULATE-VOICE] 模拟拦截语音. did:{did} cmd:{cmd}")
-    try:
-        await xiaomusic.cancel_all_tasks()
-        task = asyncio.create_task(xiaomusic.do_check_cmd(did=did, query=cmd))
-        xiaomusic.append_running_task(task)
-    except Exception as e:
-        log.warning(f"Execption {e}")
-    return {"ret": "OK", "did": did, "cmd": cmd}
 
 
 @router.get("/cmdstatus")
